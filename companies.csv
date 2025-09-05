@@ -1,6 +1,6 @@
-company_id,company_name,industry
-1,Acme Corp,Manufacturing
-2,Globex Inc,Technology
-3,Initech,Finance
-4,Stark Industries,Engineering
-5,Wayne Enterprises,Defense
+company_id,company_name,industry,company_domain
+1,Acme Corp,Manufacturing,acme.com
+2,Globex Inc,Technology,globex.com
+3,Initech,Finance,initech.com
+4,Stark Industries,Engineering,starkindustries.com
+5,Wayne Enterprises,Defense,wayneenterprises.com
