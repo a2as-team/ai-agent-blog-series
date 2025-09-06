@@ -1,5 +1,8 @@
 {
     "IDX.aI.enableInlineCompletion": true,
     "IDX.aI.enableCodebaseIndexing": true,
-    "python-envs.pythonProjects": []
+    "python-envs.pythonProjects": [],
+    "python.linting.pylintArgs": [
+        "--disable=line-too-long"
+    ]
 }

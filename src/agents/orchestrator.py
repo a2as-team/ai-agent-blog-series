@@ -1,7 +1,9 @@
 from typing import List, Dict
-from google.adk.agents import Agent
+from google.adk.agents import Agent, SequentialAgent
 from google.adk.tools import google_search, AgentTool
 from agents.tools.crm_tool import get_companies_from_csv
+from agents.company_researcher import company_researcher
+from .report_compiler import report_compiler
 
 
 def _format_companies_as_string(companies: List[Dict[str, str]]) -> str:
@@ -19,19 +21,13 @@ def _format_companies_as_string(companies: List[Dict[str, str]]) -> str:
     return formatted_string
 
 
-orchestrator_agent = Agent(
-    name="root_agent",
-    model="gemini-2.5-flash",
-    description=(
-        "A master agent that analyzes user requests and delegates them to the most "
-        "appropriate sub-agent."
-    ),
-    instruction=(
-        "Your primary role is to understand the user's request and route it to the "
-        "correct sub-agent. Analyze the request and forward it to the agent best "
-        "equipped to handle the task."
-    ),
-    # tools=[_format_companies_as_string(get_companies_from_csv)],
+orchestrator_agent = SequentialAgent(
+    name="research_flow_agent",
+    description="Executes a pre-approved research plan. It performs iterative research, evaluation, and composes a final, cited report.",
+    sub_agents=[
+        company_researcher.company_researcher_agent,
+        report_compiler.report_compiler_agent,
+    ],
 )
 
 root_agent = orchestrator_agent

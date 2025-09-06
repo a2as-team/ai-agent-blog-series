@@ -11,7 +11,7 @@ python = "^3.12"
 google-adk = "^1.13.0"
 
 [tool.poetry.scripts]
-app = 'adk run agents/my_first_agent'
+app = "adk run src/agents/my_first_agent"
 
 [build-system]
 requires = ["poetry-core"]

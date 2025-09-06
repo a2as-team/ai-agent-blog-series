@@ -2,10 +2,10 @@
 
 This project is set up for developing agents using the Google Agent Development Kit (ADK).
 
-## [Open in Firebase Studio](https://studio.firebase.google.com/import?url=https://github.com/luissala/adk-template)
+## [Open in Firebase Studio](https://studio.firebase.google.com/import?url=https://github.com/mayopepe/ai-agent-blog-series)
 
 This project works in Firebase Studio, simply click the button below:
-[![Open in Firebase Studio](https://camo.githubusercontent.com/7a349c395a3a2a9050cc583b82b267a1d6ed7d62240f4e6f86753b5dfa157bf6/68747470733a2f2f63646e2e666972656261736573747564696f2e6465762f62746e2f6f70656e5f6461726b5f33324032782e706e67)](https://studio.firebase.google.com/import?url=https://github.com/luissala/adk-template)
+[![Open in Firebase Studio](https://camo.githubusercontent.com/7a349c395a3a2a9050cc583b82b267a1d6ed7d62240f4e6f86753b5dfa157bf6/68747470733a2f2f63646e2e666972656261736573747564696f2e6465762f62746e2f6f70656e5f6461726b5f33324032782e706e67)](https://studio.firebase.google.com/import?url=https://github.com/mayopepe/ai-agent-blog-series)
 
 ## Getting Started
 
@@ -36,15 +36,32 @@ export GOOGLE_CLOUD_LOCATION=us-central1
 ```
 
 4. **Run ADK:**
+**Via via Make**
+```bash
+# With live reloading...
+$ make run-dev
 
+# Without live reloading...
+$ make run
+```
+
+**Run via Poetry**
 ```bash
 $ poetry env activate
-$ adk web ./agents
+$ adk web ./src
 
 or
 
-$ poetry run adk web ./agents
+$ poetry run adk web ./src
+
+or
+# With live reloading...
+$ poetry run adk web ./src --reload_agents
 ```
+
+## Sample Usage
+
+Once ADK web is running, use chat to research a company. For example: "Research cursor.com"
 
 ## Learn More
 * [Google Agent Development Kit Documentation](https://google.github.io/adk-docs)

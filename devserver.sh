@@ -10,4 +10,4 @@ if ! grep -q "$PATH" /home/user/.bashrc; then
 fi
 
 #poetry run python -u -m flask --app src/main run -p $PORT --debug
-poetry run adk web --port $PORT --reload ./agents
+poetry run adk web --port $PORT --reload_agents ./src
