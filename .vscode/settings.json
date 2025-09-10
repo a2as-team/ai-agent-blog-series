@@ -4,5 +4,8 @@
     "python-envs.pythonProjects": [],
     "python.linting.pylintArgs": [
         "--disable=line-too-long"
+    ],
+    "python.analysis.extraPaths": [
+        "./src/agents/tools"
     ]
 }
