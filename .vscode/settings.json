@@ -4,5 +4,6 @@
     "python-envs.pythonProjects": [],
     "python.linting.pylintArgs": [
         "--disable=line-too-long"
-    ]
+    ],
+    "makefile.configureOnOpen": false
 }

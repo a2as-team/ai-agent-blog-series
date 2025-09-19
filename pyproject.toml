@@ -8,10 +8,10 @@ package-mode = false
 
 [tool.poetry.dependencies]
 python = "^3.12"
-google-adk = "^1.13.0"
+google-adk = "^1.14.1"
 
 [tool.poetry.scripts]
-app = "adk run src/agents/my_first_agent"
+app = "adk run src/agents"
 
 [build-system]
 requires = ["poetry-core"]
