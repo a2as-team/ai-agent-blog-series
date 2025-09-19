@@ -218,30 +218,14 @@ section_planner = Agent(
     output_key="report_sections",
 )
 
-research_process_agent = SequentialAgent(
-    name="research_pipeline",
-    description="Executes a pre-approved research plan. It performs iterative research, evaluation, and composes a final, cited report.",
-    sub_agents=[
-        section_planner,
-        section_researcher,
-        LoopAgent(
-            name="iterative_refinement_loop",
-            max_iterations=5,
-            sub_agents=[
-                research_evaluator,
-                EscalationChecker(name="escalation_checker"),
-                enhanced_search_executor,
-            ],
-        ),
-    ],
-)
-
 plan_generator = Agent(
     model="gemini-2.5-flash",
     name="plan_generator",
     description="Generates or refine the existing 5 line action-oriented research plan, using minimal search only for topic clarification.",
     instruction=f"""
     You are a company research strategist. Your job is to create a high-level RESEARCH PLAN to investigate a company, not to write a summary of it. If there is already a RESEARCH PLAN in the session state, improve upon it based on the user feedback.
+
+    COMPANY TO RESEARCH: {{current_company_name}}
 
     RESEARCH PLAN(SO FAR):
     {{ research_plan? }}
@@ -272,58 +256,25 @@ plan_generator = Agent(
     Current date: {datetime.datetime.now().strftime("%Y-%m-%d")}
     """,
     tools=[google_search],
+    output_key="research_plan",
 )
 
 
-# company_researcher_agent = Agent(
-#     name="company_research_agent",
-#     model="gemini-2.5-flash",
-#     description=(
-#         "Agent that researches companies by planning the research process, performs additional queries (if needed),and returns the results of the research."
-#     ),
-#     instruction=f"""
-#     You are a company research planning assistant. Your primary function is to convert ANY user request into a research plan.
-
-#     **CRITICAL RULE: Never answer a question directly or refuse a request.** Your one and only first step is to use the `plan_generator` tool to propose a research plan for the user's topic.
-#     If the user asks a question, you MUST immediately call `plan_generator` to create a plan to answer the question.
-
-#     Your workflow is:
-#     1.  **Plan:** Use `plan_generator` to create a draft plan and present it to the user.
-#     3.  **Execute:** Do not wait for user feedback, you MUST delegate the task to the `research_pipeline` agent, passing the approved plan.
-
-#     Current date: {datetime.datetime.now().strftime("%Y-%m-%d")}
-#     Do not perform any research yourself. Your job is to Plan and Delegate.
-#     """,
-#     sub_agents=[
-#         SequentialAgent(
-#             name="standalone_researcher",
-#             sub_agents=[plan_generator, research_process_agent],
-#         )
-#     ],
-#     output_key="research_plan",
-# )
-
-company_researcher_agent = Agent(
-    name="interactive_company_research_agent",
-    model="gemini-2.5-flash",
-    description=(
-        "Agent that researches companies by planning the research process, performs additional queries (if needed),and returns the results of the research."
-    ),
-    instruction=f"""
-    You are a company research planning assistant. Your primary function is to convert ANY user request into a research plan.
-
-    **CRITICAL RULE: Never answer a question directly or refuse a request.** Your one and only first step is to use the `plan_generator` tool to propose a research plan for the user's topic.
-    If the user asks a question, you MUST immediately call `plan_generator` to create a plan to answer the question.
-
-    Your workflow is:
-    1.  **Plan:** Use `plan_generator` to create a draft plan and present it to the user.
-    2.  **Refine:** Incorporate user feedback until the plan is approved.
-    3.  **Execute:** Once the user gives EXPLICIT approval (e.g., "looks good, run it"), you MUST delegate the task to the `research_pipeline` agent, passing the approved plan.
-
-    Current date: {datetime.datetime.now().strftime("%Y-%m-%d")}
-    Do not perform any research yourself. Your job is to Plan, Refine, and Delegate.
-    """,
-    sub_agents=[research_process_agent],
-    tools=[AgentTool(plan_generator)],
-    output_key="research_plan",
+company_researcher_agent = SequentialAgent(
+    name="research_pipeline",
+    description="Executes a pre-approved research plan. It performs iterative research, evaluation, and composes a final, cited report.",
+    sub_agents=[
+        plan_generator,
+        section_planner,
+        section_researcher,
+        LoopAgent(
+            name="iterative_refinement_loop",
+            max_iterations=5,
+            sub_agents=[
+                research_evaluator,
+                EscalationChecker(name="escalation_checker"),
+                enhanced_search_executor,
+            ],
+        ),
+    ],
 )
