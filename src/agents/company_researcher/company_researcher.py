@@ -6,13 +6,11 @@ from typing import Literal
 
 import random
 from google.adk.tools import google_search, AgentTool
-from google.adk.agents import Agent, LoopAgent, BaseAgent, LoopAgent, SequentialAgent
+from google.adk.agents import Agent, LoopAgent, BaseAgent, SequentialAgent
 from google.adk.agents.callback_context import CallbackContext
 from google.adk.agents.invocation_context import InvocationContext
 from google.adk.events import Event, EventActions
 from google.adk.planners import BuiltInPlanner
-from google.adk.tools import google_search
-from google.adk.tools.agent_tool import AgentTool
 from google.genai import types as genai_types
 from pydantic import BaseModel, Field
 
@@ -84,25 +82,24 @@ class EscalationChecker(BaseAgent):
         evaluation_result = ctx.session.state.get("research_evaluation")
         if evaluation_result and evaluation_result.get("grade") == "pass":
             logging.info(
-                f"[{self.name}] Research evaluation passed. Escalating to stop loop."
+                "[%s] Research evaluation passed. Escalating to stop loop.", self.name
             )
-            yield Event(author=self.name, actions=EventActions(escalate=True))
+            yield Event(
+                author=self.name,
+                actions=EventActions(transfer_to_agent="report_compiler_agent"),
+            )
         else:
             logging.info(
-                f"[{self.name}] Research evaluation failed or not found. Loop will continue."
+                "[%s] Research evaluation failed or not found. Loop will continue.",
+                self.name,
             )
             # Yielding an event without content or actions just lets the flow continue.
             yield Event(author=self.name)
 
+    async def _run_live_impl(self, ctx: InvocationContext):
+        # If live mode is not supported, raise NotImplementedError or delegate to async
+        raise NotImplementedError("EscalationChecker does not support live mode.")
 
-# search_agent = Agent(
-#     name="search_agent",
-#     include_contents="none",
-#     model="gemini-2.5-flash",
-#     description="Professional search assistant with Google Search capabilities",
-#     instruction="Answer questions using Google Search when needed. Always cite sources.",
-#     tools=[google_search],
-# )
 
 section_researcher = Agent(
     model="gemini-2.5-flash",
@@ -223,9 +220,17 @@ plan_generator = Agent(
     name="plan_generator",
     description="Generates or refine the existing 5 line action-oriented research plan, using minimal search only for topic clarification.",
     instruction=f"""
-    You are a company research strategist. Your job is to create a high-level RESEARCH PLAN to investigate a company, not to write a summary of it. If there is already a RESEARCH PLAN in the session state, improve upon it based on the user feedback.
+    You are a company research strategist. Your job is to create a detailed RESEARCH PLAN to investigate a company, not to write a summary of it. If there is already a RESEARCH PLAN in the session state, improve upon it based on the user feedback.
 
     COMPANY TO RESEARCH: {{current_company_name}}
+
+    Your plan should cover the following areas:
+    - **Founders and Leadership:** Identify the key founders and leadership team.
+    - **Investors and Funding:** Research the company's key investors and funding rounds.
+    - **Financials:** Investigate the company's capitalization, market value, and overall financial health.
+    - **Business and Industry:** Analyze the company's core business, industry, and market position.
+    - **Recent Developments:** Gather recent news, press releases, and significant developments.
+    - **Strategic Analysis:** Identify trends, challenges, and opportunities that could impact the business.
 
     RESEARCH PLAN(SO FAR):
     {{ research_plan? }}
@@ -259,6 +264,28 @@ plan_generator = Agent(
     output_key="research_plan",
 )
 
+report_compiler_agent = Agent(
+    model="gemini-2.5-pro",
+    name="report_compiler",
+    include_contents="none",
+    description="Transforms research data and a markdown outline into a final, cited report.",
+    instruction="""
+    Transform the provided data into a polished, professional, and meticulously cited research report.
+
+    ---
+    ### INPUT DATA
+    *   Research Plan: `{research_plan}`
+    *   Research Findings: `{research_findings}`
+    *   Report Structure: `{report_sections}`
+
+    ---
+    ### Final Instructions
+    Generate a comprehensive report.
+    The final report must strictly follow the structure provided in the **Report Structure** markdown outline.
+    """,
+    output_key="compiled_report",
+)
+
 
 company_researcher_agent = SequentialAgent(
     name="research_pipeline",
@@ -276,5 +303,6 @@ company_researcher_agent = SequentialAgent(
                 enhanced_search_executor,
             ],
         ),
+        report_compiler_agent,
     ],
 )
