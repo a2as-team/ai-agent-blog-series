@@ -103,6 +103,7 @@ class LoopCleanupAgent(BaseAgent):
         logging.info("Cleaning up session state for the next loop iteration.")
 
         # Clear the chat history
+        # TODO: This doesn't work and causes the agent to finish execution. The best bet is to ensure the company research starts with new context.
         # ctx.session.contents.clear()
 
         # Clear temporary keys from the session state
