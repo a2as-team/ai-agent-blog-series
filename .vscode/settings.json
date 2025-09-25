@@ -5,7 +5,5 @@
     "python.linting.pylintArgs": [
         "--disable=line-too-long"
     ],
-    "python.analysis.extraPaths": [
-        "./src/agents/tools"
-    ]
+    "makefile.configureOnOpen": false
 }
