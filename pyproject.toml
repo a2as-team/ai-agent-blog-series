@@ -9,10 +9,25 @@ package-mode = false
 [tool.poetry.dependencies]
 python = "^3.12"
 google-adk = "^1.14.1"
+google-api-python-client = "^2.182.0"
+google-auth = "^2.40.3"
+google-auth-oauthlib = "^1.2.2"
+python-dotenv = "^1.1.1"
+
 
 [tool.poetry.scripts]
 app = "adk run src/agents"
 
+[tool.poetry.group.dev.dependencies]
+pytest = "^7.4.0"
+pytest-cov = "^4.1.0"
+
 [build-system]
 requires = ["poetry-core"]
 build-backend = "poetry.core.masonry.api"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-v --cov=src --cov-report=term-missing"
