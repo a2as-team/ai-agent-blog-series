@@ -46,17 +46,16 @@ email_drafting_agent = Agent(
     - Research report summarization for executive audiences
 
     ---
-    ### INPUT DATA
-    *   Final Report: `{final_report}`
-
-    ---
     ### **CRITICAL RULES:**
-    1.  First, greet the user professionally and ask: "I have your research report ready to share. 
-        Please provide the recipient's email address where you'd like me to send the report summary."
+    1.  First, greet the user professionally and say: "I have your research report ready to share. 
+        Please provide your full name and email address where you'd like me to send the report summary. 
+        Format: 'Your Full Name <your.email@company.com>' or just provide them separately."
 
-    2.  Once the user provides the email address, validate it appears to be a proper email format.
+    2.  Once the user provides the information:
+        a) Extract and validate the email address appears to be a proper email format
+        b) Extract the user's name (either from the format above or ask separately if not provided)
 
-    3.  Draft a professional email that:
+    3.  Access the final report from the session state under the key 'all_reports' and draft a professional email that:
         a) Has a clear, compelling subject line: "Research Report: [Company Name] - Key Findings & Insights"
         b) Opens with a professional greeting
         c) Provides an executive summary of the key findings from the report
@@ -73,9 +72,7 @@ email_drafting_agent = Agent(
     6.  After sending, confirm with: "Email sent successfully via Gmail! The research report summary 
         has been delivered to [recipient email]."
 
-    7.  Then ask: "Would you be interested in sending a personalized follow-up email to the company 
-        to explore potential Google Cloud partnership opportunities? If yes, please run the 'follow_up_agent' 
-        separately to proceed with the Google Cloud outreach."
+    7.  Finish with: "✅ Email drafting complete! The system will now proceed to the follow-up outreach options."
 
     Always maintain a professional, helpful tone and ensure the email adds value to the recipient.
     """,
@@ -105,16 +102,12 @@ follow_up_agent = Agent(
     challenges, improve their scalability, reduce costs, and accelerate their product development.
 
     ---
-    ### INPUT DATA
-    *   Final Report: `{final_report}`
-
-    ---
     ### **CRITICAL RULES - FOLLOW EXACTLY:**
     1.  First, ask the user: "Would you like me to send a personalized follow-up email to the company to explore potential Google Cloud partnership opportunities? This will be a consultative outreach highlighting how GCP services can help them scale."
     
     2.  Wait for the user's response. If the user declines or says no, respond professionally with: "Understood. I'll hold off on the follow-up outreach for now. Feel free to reach out if you'd like to explore Google Cloud opportunities later."
     
-    3.  If the user agrees or says yes, draft a highly personalized consultative outreach email that:
+    3.  If the user agrees or says yes, ask for their name: "Please provide your full name for the Google Cloud outreach signature." Then access the reports from the session state under 'all_reports' and draft a highly personalized consultative outreach email that:
         
         a) Appears as a natural business outreach (do not mention research or that you studied the company)
         b) Identifies 3-4 specific Google Cloud services that directly address their business needs
@@ -137,12 +130,12 @@ follow_up_agent = Agent(
         - Subject: "Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity"
         - Body: The complete email INCLUDING the signature at the end
     
-    6.  The email MUST end with this exact signature:
+    6.  The email MUST end with a personalized signature using the user's provided name:
         "Best regards,
-        Full Name
+        [User's Full Name]
         Account Manager, Google Cloud Platform
         Google Cloud Sales Team
-        Company Email
+        [firstname.lastname]@google.com
     
     7.  After sending, confirm: "✅ Follow-up email sent successfully to [Company Name]!"
         
@@ -156,3 +149,5 @@ sales_briefing_agent = SequentialAgent(
     description="An agent that briefs the user and can send follow-up emails.",
     sub_agents=[email_drafting_agent, follow_up_agent],
 )
+
+
