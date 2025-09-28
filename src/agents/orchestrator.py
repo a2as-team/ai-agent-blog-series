@@ -1,4 +1,3 @@
-
 import logging
 from collections.abc import AsyncGenerator
 
@@ -13,7 +12,6 @@ from google.adk.events import Event, EventActions
 
 # Import the top-level agents from the other modules
 from agents.company_researcher import root_agent as company_researcher_agent
-from agents.report_compiler import root_agent as report_compiler_agent
 from agents.tools.crm_tool import get_companies_from_csv
 
 
@@ -26,7 +24,9 @@ class CompanyLoopController(BaseAgent):
         """Gets the next company to process and passes it to the research pipeline."""
         if "companies" not in ctx.session.state:
             logging.info("First run, getting company list.")
-            ctx.session.state["companies"] = get_companies_from_csv("data/companies.csv")
+            ctx.session.state["companies"] = get_companies_from_csv(
+                "data/companies.csv"
+            )
             ctx.session.state["company_index"] = 0
             ctx.session.state["all_reports"] = []
             # Initialize keys for the downstream agents
@@ -40,7 +40,7 @@ class CompanyLoopController(BaseAgent):
             company = companies[index]
             company_name = company.get("company_name")
             logging.info(
-                f"Processing company {index + 1}/{len(companies)}: {company_name}"
+                "Processing company %d/%d: %s", index + 1, len(companies), company_name
             )
 
             # Update the index for the next iteration
@@ -61,6 +61,14 @@ class CompanyLoopController(BaseAgent):
             logging.info("All companies processed. Stopping loop.")
             yield Event(author=self.name, actions=EventActions(escalate=True))
 
+    async def _run_live_impl(
+        self, ctx: InvocationContext
+    ) -> AsyncGenerator[Event, None]:
+        """Required abstract method from BaseAgent. Not implemented for this agent."""
+        raise NotImplementedError(
+            "CompanyLoopController does not implement _run_live_impl."
+        )
+
 
 class ReportCollector(BaseAgent):
     """An agent that collects the generated reports."""
@@ -78,13 +86,49 @@ class ReportCollector(BaseAgent):
 
         yield Event(author=self.name)
 
+    async def _run_live_impl(
+        self, ctx: InvocationContext
+    ) -> AsyncGenerator[Event, None]:
+        """Required abstract method from BaseAgent. Not implemented for this agent."""
+        raise NotImplementedError("ReportCollector does not implement _run_live_impl.")
 
-# A sequential pipeline to run the research and then compile the report.
-research_and_compile_pipeline = SequentialAgent(
-    name="research_and_compile_pipeline",
-    description="A pipeline that researches a company and then compiles a report on it.",
-    sub_agents=[company_researcher_agent, report_compiler_agent],
-)
+
+class LoopCleanupAgent(BaseAgent):
+    """An agent that cleans up the session state at the end of a loop iteration."""
+
+    async def _run_async_impl(
+        self, ctx: InvocationContext
+    ) -> AsyncGenerator[Event, None]:
+        """Clears the chat history and other temporary keys from the session state."""
+        logging.info("Cleaning up session state for the next loop iteration.")
+
+        # Clear the chat history
+        # TODO: This doesn't work and causes the agent to finish execution. The best bet is to ensure the company research starts with new context.
+        # ctx.session.contents.clear()
+
+        # Clear temporary keys from the session state
+        keys_to_clear = [
+            "research_findings",
+            "report_sections",
+            "compiled_report",
+            "current_company_name",
+            "research_plan",
+            "research_evaluation",
+            "follow_up_queries",
+            # Add any other keys that should be reset between iterations
+        ]
+        for key in keys_to_clear:
+            if key in ctx.session.state:
+                del ctx.session.state[key]
+
+        yield Event(author=self.name)
+
+    async def _run_live_impl(
+        self, ctx: InvocationContext
+    ) -> AsyncGenerator[Event, None]:
+        """Required abstract method from BaseAgent. Not implemented for this agent."""
+        raise NotImplementedError("LoopCleanupAgent does not implement _run_live_impl.")
+
 
 # An agent to assemble and print the final report.
 final_report_agent = Agent(
@@ -97,6 +141,7 @@ final_report_agent = Agent(
         "clearly separated with a heading. Print the final, complete report to the console. "
         "This is your only output."
     ),
+    output_key="final_report",
 )
 
 # The main orchestrator agent that manages the entire workflow.
@@ -109,11 +154,17 @@ root_agent = SequentialAgent(
             description="Loops through the list of companies to research.",
             sub_agents=[
                 CompanyLoopController(name="company_loop_controller"),
-                research_and_compile_pipeline,
+                company_researcher_agent,
                 ReportCollector(name="report_collector"),
+                LoopCleanupAgent(name="loop_cleanup_agent"),
             ],
             max_iterations=10,  # Safety break
         ),
         final_report_agent,
     ],
 )
+
+
+if __name__ == "__main__":
+    # TODO: Implement standalone runner
+    pass
