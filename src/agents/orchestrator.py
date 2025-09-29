@@ -12,6 +12,7 @@ from google.adk.events import Event, EventActions
 
 # Import the top-level agents from the other modules
 from agents.company_researcher import root_agent as company_researcher_agent
+from agents.briefing_agent import root_agent as briefing_agent
 from agents.tools.crm_tool import get_companies_from_csv
 
 
@@ -147,7 +148,7 @@ final_report_agent = Agent(
 # The main orchestrator agent that manages the entire workflow.
 root_agent = SequentialAgent(
     name="orchestrator",
-    description="Manages the entire company research workflow.",
+    description="Manages the entire company research workflow including email briefings and follow-up outreach.",
     sub_agents=[
         LoopAgent(
             name="company_processing_loop",
@@ -161,6 +162,7 @@ root_agent = SequentialAgent(
             max_iterations=10,  # Safety break
         ),
         final_report_agent,
+        briefing_agent,
     ],
 )
 
