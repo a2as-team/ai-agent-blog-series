@@ -1,6 +1,9 @@
 from google.adk.agents import Agent, SequentialAgent
 
-def send_gmail_email(to: str, subject: str, body: str, cc: str = "", bcc: str = "") -> dict:
+
+def send_gmail_email(
+    to: str, subject: str, body: str, cc: str = "", bcc: str = ""
+) -> dict:
     """
     Sends an email via Gmail integration. In a real-world scenario, this would integrate with Gmail API.
     Args:
@@ -22,13 +25,14 @@ def send_gmail_email(to: str, subject: str, body: str, cc: str = "", bcc: str = 
     print(f"   Subject: {subject}")
     print(f"   Body Length: {len(body)} characters")
     print("Email sent successfully via Gmail!")
-    
+
     return {
-        "status": "success", 
+        "status": "success",
         "recipient": to,
-        "message_id": f"gmail_msg_{hash(f'{to}{subject}')}", 
-        "delivery_status": "delivered"
+        "message_id": f"gmail_msg_{hash(f'{to}{subject}')}",
+        "delivery_status": "delivered",
     }
+
 
 email_drafting_agent = Agent(
     model="gemini-2.5-pro",
@@ -55,7 +59,7 @@ email_drafting_agent = Agent(
         a) Extract and validate the email address appears to be a proper email format
         b) Extract the user's name (either from the format above or ask separately if not provided)
 
-    3.  Access the final report from the session state under the key 'all_reports' and draft a professional email that:
+    3.  Access the final report from the session state under the the section titled "## FINAL REPORT:" and draft a professional email that:
         a) Has a clear, compelling subject line: "Research Report: [Company Name] - Key Findings & Insights"
         b) Opens with a professional greeting
         c) Provides an executive summary of the key findings from the report
@@ -75,6 +79,9 @@ email_drafting_agent = Agent(
     7.  Finish with: "✅ Email drafting complete! The system will now proceed to the follow-up outreach options."
 
     Always maintain a professional, helpful tone and ensure the email adds value to the recipient.
+
+    ## FINAL REPORT:
+    {final_report}
     """,
     tools=[send_gmail_email],
 )
@@ -147,7 +154,8 @@ follow_up_agent = Agent(
 sales_briefing_agent = SequentialAgent(
     name="sales_briefing_agent",
     description="An agent that briefs the user and can send follow-up emails.",
-    sub_agents=[email_drafting_agent, follow_up_agent],
+    sub_agents=[
+        email_drafting_agent,
+        follow_up_agent,
+    ],
 )
-
-

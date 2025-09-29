@@ -1,4 +1,3 @@
-
 import logging
 from collections.abc import AsyncGenerator
 
@@ -27,7 +26,9 @@ class CompanyLoopController(BaseAgent):
         """Gets the next company to process and passes it to the research pipeline."""
         if "companies" not in ctx.session.state:
             logging.info("First run, getting company list.")
-            ctx.session.state["companies"] = get_companies_from_csv("data/companies.csv")
+            ctx.session.state["companies"] = get_companies_from_csv(
+                "data/companies.csv"
+            )
             ctx.session.state["company_index"] = 0
             ctx.session.state["all_reports"] = []
             # Initialize keys for the downstream agents
@@ -84,21 +85,24 @@ class ReportCollector(BaseAgent):
 research_and_compile_pipeline = SequentialAgent(
     name="research_and_compile_pipeline",
     description="A pipeline that researches a company and then compiles a report on it.",
-    sub_agents=[company_researcher_agent, report_compiler_agent],
+    sub_agents=[
+        company_researcher_agent,
+        report_compiler_agent,
+    ],
 )
 
-# An agent to assemble and print the final report.
-final_report_agent = Agent(
-    name="final_report_agent",
-    model="gemini-2.5-pro",
-    instruction=(
-        "You have been provided with a series of research reports in the session state "
-        "under the key 'all_reports'. Your task is to assemble these individual reports "
-        "into a single, cohesive final document. Each individual report should be "
-        "clearly separated with a heading. Print the final, complete report to the console. "
-        "This is your only output."
-    ),
-)
+# # An agent to assemble and print the final report.
+# final_report_agent = Agent(
+#     name="final_report_agent",
+#     model="gemini-2.5-pro",
+#     instruction=(
+#         "You have been provided with a series of research reports in the session state "
+#         "under the key 'all_reports'. Your task is to assemble these individual reports "
+#         "into a single, cohesive final document. Each individual report should be "
+#         "clearly separated with a heading. Print the final, complete report to the console. "
+#         "This is your only output."
+#     ),
+# )
 
 # The main orchestrator agent that manages the entire workflow.
 root_agent = SequentialAgent(
@@ -112,10 +116,9 @@ root_agent = SequentialAgent(
                 CompanyLoopController(name="company_loop_controller"),
                 research_and_compile_pipeline,
                 ReportCollector(name="report_collector"),
+                briefing_agent,
             ],
             max_iterations=10,  # Safety break
         ),
-        final_report_agent,
-        briefing_agent,
     ],
 )
