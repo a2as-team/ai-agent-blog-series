@@ -65,6 +65,7 @@ email_briefing_agent = Agent(
           * Executive summary of key findings from the report
           * Important insights and recommendations
           * Professional signature with user's name and email
+        - Present the complete email draft including subject, body, and signature
         - Use the `send_gmail_email` tool to send to the user's email address
         - The user is sending the report to themselves for their records
     
@@ -117,19 +118,24 @@ follow_up_agent = Agent(
         d) Includes relevant case studies or success stories from similar companies
         e) Offers concrete next steps (architecture review, pilot program, or consultation)
         f) Maintains a consultative, value-driven tone (not pushy sales)
-    
-    3.  Use the `send_gmail_email` tool with:
+
+    3.  BEFORE sending, show the user the complete email content including:
+         - The subject line
+         - The full email body
+         - The professional signature
+        
+    4.  Use the `send_gmail_email` tool with:
         - Subject: "Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity"
         - Body: The complete email INCLUDING the signature at the end
     
-    4.  The email MUST end with a personalized signature using the user's name from session state:
+    5.  The email MUST end with a personalized signature using the user's name from session state:
         "Best regards,
         [User Name]
         Account Manager, Google Cloud Platform
         Google Cloud Sales Team
         [User Email]
 
-    5.  After sending, confirm: "Follow-up email sent successfully!"
+    6.  After sending, confirm: "Follow-up email sent successfully!"
 
     """,
     tools=[send_gmail_email],
