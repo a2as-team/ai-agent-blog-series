@@ -99,9 +99,17 @@ class ReportCollector(BaseAgent):
         # The `report_compiler` agent saves its output to the session state
         # under the key "compiled_report". We retrieve it from there.
         compiled_report = ctx.session.state.get("compiled_report")
+        compiled_report_path = ctx.session.state.get("compiled_report_path")
+        
         if compiled_report:
             logging.info("Collecting the latest generated report.")
             ctx.session.state.setdefault("all_reports", []).append(compiled_report)
+            
+            # Verify callback saved the path to state
+            if compiled_report_path:
+                logging.info(f"Report saved to: {compiled_report_path}")
+            else:
+                logging.warning("Report path not found in state - callback may have failed.")
 
         yield Event(author=self.name)
 
@@ -130,6 +138,7 @@ class LoopCleanupAgent(BaseAgent):
             "research_findings",
             "report_sections",
             "compiled_report",
+            "compiled_report_path",
             "current_company_name",
             "research_plan",
             "research_evaluation",
