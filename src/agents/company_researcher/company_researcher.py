@@ -3,9 +3,10 @@ import datetime
 import logging
 import re
 from collections.abc import AsyncGenerator
-from typing import Literal
+from typing import Literal, Optional
 
 import random
+from pathlib import Path
 from google.adk.tools import google_search, AgentTool
 from google.adk.agents import Agent, LoopAgent, BaseAgent, SequentialAgent
 from google.adk.agents.callback_context import CallbackContext
@@ -265,6 +266,73 @@ plan_generator = Agent(
     output_key="research_plan",
 )
 
+
+def save_compiled_report_callback(callback_context: CallbackContext) -> Optional[genai_types.Content]:
+    """
+    Save compiled report to disk and record path in state.
+    
+    This callback executes after report_compiler_agent completes. It:
+    1. Retrieves the compiled report and company name from session state
+    2. Sanitizes the company name for use as a filename
+    3. Saves the report to ./reports/{company_name}.md
+    4. Stores the absolute file path in session state under 'compiled_report_path'
+    5. Returns None to preserve the agent's original output
+    """
+    state = callback_context.state.to_dict()
+    compiled_report = state.get("compiled_report")
+    company_name = state.get("current_company_name")
+    
+    # Validation
+    if not compiled_report:
+        logging.warning(
+            f"[{callback_context.agent_name}] No compiled_report in state, skipping save."
+        )
+        return None
+    
+    if not company_name:
+        logging.warning(
+            f"[{callback_context.agent_name}] No current_company_name in state, skipping save."
+        )
+        return None
+    
+    # Sanitize filename - remove special chars, replace spaces with underscores
+    safe_filename = re.sub(r'[^\w\s-]', '', company_name).strip().replace(' ', '_')
+    if not safe_filename:
+        logging.error(
+            f"[{callback_context.agent_name}] Invalid company name: {company_name}"
+        )
+        return None
+    
+    # Ensure directory exists
+    project_root = Path(__file__).parent.parent.parent.parent
+    reports_dir = project_root / "reports"
+    reports_dir.mkdir(exist_ok=True)
+    
+    # Write file
+    filepath = reports_dir / f"{safe_filename}.md"
+    try:
+        filepath.write_text(compiled_report, encoding='utf-8')
+        
+        # Store path in state for downstream agents
+        callback_context.state["compiled_report_path"] = str(filepath.absolute())
+        
+        logging.info(
+            f"[{callback_context.agent_name}] Report saved: {filepath}"
+        )
+        logging.info(
+            f"[{callback_context.agent_name}] Path stored in state: compiled_report_path"
+        )
+        
+    except Exception as e:
+        logging.error(
+            f"[{callback_context.agent_name}] Failed to save report: {e}"
+        )
+        # Path NOT set if save fails
+    
+    # Return None to preserve agent's original output
+    return None
+
+
 report_compiler_agent = Agent(
     model="gemini-2.5-pro",
     name="report_compiler",
@@ -285,6 +353,7 @@ report_compiler_agent = Agent(
     The final report must strictly follow the structure provided in the **Report Structure** markdown outline.
     """,
     output_key="compiled_report",
+    after_agent_callback=save_compiled_report_callback,
 )
 
 
