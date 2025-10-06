@@ -16,39 +16,6 @@ from agents.briefing_agent import root_agent as sales_briefing_agent
 from agents.tools.crm_tool import get_companies_from_csv
 
 
-# class UserInfoCollector(Agent):
-#     """An agent that collects and stores user information in session state."""
-    
-#     def __init__(self):
-#         super().__init__(
-#             name="user_info_collector",
-#             model="gemini-2.5-flash",
-#             instruction="""
-#             You are responsible for collecting user information and storing it in session state.
-            
-#             Your job is to:
-#             1. Check if 'user_first_name' and 'user_email' already exist in session state
-#             2. If both exist, confirm and proceed
-#             3. If either is missing, collect the missing information from the user
-#             4. Save the information using these exact session state keys:
-#                - 'user_first_name': Store the user's first name
-#                - 'user_email': Store the user's email address
-            
-#             IMPORTANT BEHAVIOR:
-#             - Always check session state first before asking for information
-#             - Only ask for information that's actually missing
-#             - Save responses immediately to session state
-#             - Confirm when information has been saved
-#             - Be professional and concise
-            
-#             Example flow:
-#             - If no info: "I need your first name and email. Please provide your first name:"
-#             - After getting name: "Thanks! Now your email address:"
-#             - After getting email: "Perfect! Information saved. Proceeding with company research."
-#             - If info exists: "I have your information on file. Proceeding with research."
-#             """,
-#         )
-
 
 class CompanyLoopController(BaseAgent):
     """An agent that controls the main company processing loop."""
