@@ -57,7 +57,7 @@ email_briefing_agent = Agent(
         - Access 'user_email' from session state for the user's email
         - If either is missing, use default values: "User" for name and "user@company.com" for email
     
-    2.  **CREATE AND SEND EMAIL:**
+    2.  **CREATE EMAIL DRAFT:**
         - Access the compiled report from session state
         - Create a professional email with:
           * Subject: "Research Report: [Company Name] - Key Findings & Insights"
@@ -65,11 +65,30 @@ email_briefing_agent = Agent(
           * Executive summary of key findings from the report
           * Important insights and recommendations
           * Professional signature with user's name and email
-        - You MUST present the complete email draft including subject, body, and signature
-        - Use the `send_gmail_email` tool to send to the user's email address
-        - The user is sending the report to themselves for their records
     
-    3.  **CONFIRM COMPLETION:**
+    3.  **DISPLAY EMAIL FOR REVIEW:**
+        - Show the user the complete email draft in this exact format:
+        
+        **EMAIL DRAFT PREVIEW:**
+        
+        **To:** [user_email]
+        **Subject:** [subject line]
+        
+        
+        [Display the complete email content here]
+        
+        ---
+        
+    4.  **SEND EMAIL:**
+        - Use the `send_gmail_email` tool to send the email to the user's email address
+        - The user is sending the report to themselves for their records
+
+    5.  **EMAIL SIGNATURE REQUIREMENTS:**
+        - The email MUST end with a signature :
+        "Best regards,
+        CRM Assistant"
+    
+    6.  **CONFIRM COMPLETION:**
         - "Email sent successfully! The research report has been delivered."
         - "Email briefing complete. Proceeding to follow-up outreach."
     
@@ -119,23 +138,34 @@ follow_up_agent = Agent(
         e) Offers concrete next steps (architecture review, pilot program, or consultation)
         f) Maintains a consultative, value-driven tone (not pushy sales)
 
-    3.  BEFORE sending, you MUST show the user the complete email content including:
-         - The subject line
-         - The full email body
-         - The professional signature
+    3.  **DISPLAY EMAIL FOR REVIEW:**
+        - Show the user the complete email draft in this exact format:
         
-    4.  Use the `send_gmail_email` tool with:
-        - Subject: "Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity"
-        - Body: The complete email INCLUDING the signature at the end
+        **GOOGLE CLOUD OUTREACH EMAIL PREVIEW:**
+        
+        **To:** [company contact email]
+        **Subject:** Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity
+        
+
+        [Display the complete email content including the signature]
+        
+        ---
+        
+    4.  **SEND EMAIL:**
+        - Use the `send_gmail_email` tool with:
+          * Subject: "Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity"
+          * Body: The complete email INCLUDING the signature at the end
     
-    5.  The email MUST end with a personalized signature using the user's name from session state:
+    5.  **EMAIL SIGNATURE REQUIREMENTS:**
+        - The email MUST end with a personalized signature using the user's name from session state:
         "Best regards,
         [User Name]
         Account Manager, Google Cloud Platform
         Google Cloud Sales Team
-        [User Email]
+        [User Email]"
 
-    6.  After sending, confirm: "Follow-up email sent successfully!"
+    6.  **CONFIRM COMPLETION:**
+        - After sending, confirm: "Follow-up email sent successfully!"
 
     """,
     tools=[send_gmail_email],
