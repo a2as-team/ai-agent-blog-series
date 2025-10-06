@@ -1,3 +1,4 @@
+
 import datetime
 import logging
 import re
@@ -305,4 +306,21 @@ company_researcher_agent = SequentialAgent(
         ),
         report_compiler_agent,
     ],
+)
+
+company_researcher_agent_tool = AgentTool(company_researcher_agent)
+
+company_researcher_agent_wrapper = Agent(
+    model="gemini-2.5-flash",
+    name="company_researcher_agent_wrapper",
+    description="Wrapper agent for the company researcher agent.",
+    instruction="""
+    You are a company researcher agent wrapper. Your job is to automatically execute the company_researcher_agent_tool, there is no need for user input because the company_researcher_agent_tool will initialize itself with the company it needs to research.
+
+    Before running the tool simply output "Starting Research for {current_company_name}".
+
+    Once the tool has finished running, output the contents of the "compiled_report" key from the session state.
+    """,
+    tools=[company_researcher_agent_tool],
+    include_contents="none",
 )
