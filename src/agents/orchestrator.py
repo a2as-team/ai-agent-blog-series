@@ -11,7 +11,7 @@ from google.adk.agents.invocation_context import InvocationContext
 from google.adk.events import Event, EventActions
 from google.genai import types
 # Import the top-level agents from the other modules
-from agents.company_researcher import root_agent as company_researcher_agent
+from agents.company_researcher import root_agent as company_researcher_agent_wrapper
 from agents.briefing_agent import root_agent as sales_briefing_agent
 from agents.tools.crm_tool import get_companies_from_csv
 
@@ -151,18 +151,18 @@ class LoopCleanupAgent(BaseAgent):
 
 
 # An agent to assemble and print the final report.
-final_report_agent = Agent(
-    name="final_report_agent",
-    model="gemini-2.5-pro",
-    instruction=(
-        "You have been provided with a series of research reports in the session state "
-        "under the key 'all_reports'. Your task is to assemble these individual reports "
-        "into a single, cohesive final document. Each individual report should be "
-        "clearly separated with a heading. Print the final, complete report to the console. "
-        "This is your only output."
-    ),
-    output_key="final_report",
-)
+# final_report_agent = Agent(
+#     name="final_report_agent",
+#     model="gemini-2.5-pro",
+#     instruction=(
+#         "You have been provided with a series of research reports in the session state "
+#         "under the key 'all_reports'. Your task is to assemble these individual reports "
+#         "into a single, cohesive final document. Each individual report should be "
+#         "clearly separated with a heading. Print the final, complete report to the console. "
+#         "This is your only output."
+#     ),
+#     output_key="final_report",
+# )
 
 
 
@@ -216,7 +216,7 @@ root_agent = Agent(
             description="Loops through the list of companies to research.",
             sub_agents=[
                 CompanyLoopController(name="company_loop_controller"),
-                company_researcher_agent,
+                company_researcher_agent_wrapper,
                 ReportCollector(name="report_collector"),
                 sales_briefing_agent, 
                 LoopCleanupAgent(name="loop_cleanup_agent"),
@@ -224,7 +224,7 @@ root_agent = Agent(
             ],
             max_iterations=10,  # Safety break
         ),
-        final_report_agent,
+        # final_report_agent,
     ],
 )
 
