@@ -1,3 +1,4 @@
+# crm_tool.py (Complete version with both API key and public sheet methods)
 """
 Companies data management tools for Google ADK project.
 
@@ -6,14 +7,14 @@ and Google Sheets. It supports both service account and API key authentication f
 Google Sheets integration.
 
 Required Dependencies:
-    poetry add google-api-python-client google-auth google-auth-oauthlib python-dotenv
+    poetry add google-api-python-client google-auth google-auth-oauthlib python-dotenv requests
 
 AUTHENTICATION REQUIREMENTS:
-- READ operations: Can use API key OR service account credentials
+- READ operations: Can use API key OR service account credentials OR public sheet access
 - WRITE operations: MUST use service account credentials (API keys don't support writes)
 
 Environment Variables:
-- API_KEY: Google API key (for read-only operations)
+- SHEETS_API_KEY: Google API key (for read-only operations)
 - SERVICE_ACCOUNT_FILE: Path to service account JSON file (for read/write operations)
 - SPREADSHEET_ID: Default spreadsheet ID to use
 
@@ -26,7 +27,7 @@ To set up service account for write operations:
 6. Set SERVICE_ACCOUNT_FILE environment variable to the JSON file path
 
 Example usage:
-    # Read operations (works with API key)
+    # Read operations (works with API key or public sheet)
     from tools.companies_tools import read_companies_from_sheet
     companies = read_companies_from_sheet(spreadsheet_id="your-id")
     
@@ -41,6 +42,7 @@ Example usage:
 
 import csv
 import os
+import re
 from typing import List, Dict, Iterator, Optional, Any
 from dotenv import load_dotenv
 from pathlib import Path
@@ -173,6 +175,90 @@ def yield_companies(csv_path: str = None) -> Iterator[Dict[str, str]]:
 
 
 # Google Sheets Functions
+def extract_spreadsheet_id(url_or_id: str) -> Optional[str]:
+    """Extract spreadsheet ID from a Google Sheets URL or return the ID if already provided.
+    
+    Args:
+        url_or_id: Either a full Google Sheets URL or just the spreadsheet ID
+    
+    Returns:
+        The extracted spreadsheet ID, or None if extraction failed
+    
+    Example:
+        >>> extract_spreadsheet_id("https://docs.google.com/spreadsheets/d/1abc123/edit")
+        '1abc123'
+        >>> extract_spreadsheet_id("1abc123")
+        '1abc123'
+    """
+    if not url_or_id:
+        return None
+    
+    # If it looks like a URL, extract the ID
+    if "docs.google.com" in url_or_id:
+        # Match pattern: /d/{SPREADSHEET_ID}/
+        match = re.search(r'/d/([a-zA-Z0-9-_]+)', url_or_id)
+        if match:
+            return match.group(1)
+        return None
+    
+    # Otherwise assume it's already an ID
+    return url_or_id.strip()
+
+
+def read_companies_from_public_sheet(spreadsheet_id: str, 
+                                     range_name: str = "A2:D") -> List[Dict[str, str]]:
+    """Read company data from a PUBLIC Google Sheet (no authentication needed).
+    
+    This method works without any authentication if the sheet is set to 
+    "Anyone with the link can view". It's the most reliable method when you
+    don't need write access.
+    
+    Args:
+        spreadsheet_id: The ID of the Google Sheet to read from.
+        range_name: Not used for public export, but kept for API compatibility.
+    
+    Returns:
+        A list of company dictionaries with keys: company_id, company_name,
+        industry, company_domain.
+    """
+    try:
+        import requests
+    except ImportError:
+        print("✗ requests library required for public sheet access")
+        print("  Install with: pip install requests")
+        return []
+    
+    # Google Sheets public CSV export URL
+    url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv"
+    
+    try:
+        print(f"→ Attempting to read from public sheet (no auth) {spreadsheet_id}")
+        response = requests.get(url, timeout=10)
+        response.raise_for_status()
+        
+        # Parse CSV
+        from io import StringIO
+        
+        reader = csv.DictReader(StringIO(response.text))
+        companies = []
+        
+        for row in reader:
+            companies.append({
+                "company_id": row.get("company_id", ""),
+                "company_name": row.get("company_name", ""),
+                "industry": row.get("industry", ""),
+                "company_domain": row.get("company_domain", ""),
+            })
+        
+        print(f"✓ Successfully read {len(companies)} companies from public sheet")
+        return companies
+        
+    except Exception as e:
+        print(f"✗ Error reading from public sheet: {e}")
+        print(f"  Make sure the sheet is set to 'Anyone with the link can view'")
+        return []
+
+
 def get_sheets_service(api_key: Optional[str] = None, 
                       credentials_path: Optional[str] = None,
                       require_write: bool = False):
@@ -183,7 +269,7 @@ def get_sheets_service(api_key: Optional[str] = None,
     
     Args:
         api_key: Google API key for authentication (READ-ONLY access).
-                If None, will try to get from API_KEY env var.
+                If None, will try to get from SHEETS_API_KEY env var.
         credentials_path: Path to service account JSON file for authentication
                          (READ/WRITE access). If None, will try SERVICE_ACCOUNT_FILE env var.
         require_write: If True, will not allow API key authentication.
@@ -214,6 +300,7 @@ def get_sheets_service(api_key: Optional[str] = None,
                 "Install with: pip install google-auth"
             ) from exc
         
+        print(f"✓ Using service account credentials from: {credentials_path}")
         creds = service_account.Credentials.from_service_account_file(
             credentials_path,
             scopes=["https://www.googleapis.com/auth/spreadsheets"],
@@ -221,9 +308,26 @@ def get_sheets_service(api_key: Optional[str] = None,
         return build("sheets", "v4", credentials=creds)
     
     # API key only works for read operations
-    if not require_write and (api_key or os.getenv("API_KEY")):
-        api_key = api_key or os.getenv("API_KEY")
-        return build('sheets', 'v4', developerKey=api_key)
+    if not require_write:
+        api_key = api_key or os.getenv("SHEETS_API_KEY")
+        if api_key:
+            print(f"✓ Using API key authentication (read-only)")
+            print(f"  API Key: {api_key[:10]}..." if len(api_key) > 10 else f"  API Key: {api_key}")
+            
+            # CRITICAL: Temporarily disable gcloud default credentials
+            # This prevents gcloud CLI credentials from interfering with API key
+            old_app_creds = os.environ.get('GOOGLE_APPLICATION_CREDENTIALS')
+            if 'GOOGLE_APPLICATION_CREDENTIALS' in os.environ:
+                del os.environ['GOOGLE_APPLICATION_CREDENTIALS']
+            
+            try:
+                # Build without credentials - API key only
+                service = build('sheets', 'v4', developerKey=api_key, cache_discovery=False)
+                return service
+            finally:
+                # Restore the old value if it existed
+                if old_app_creds:
+                    os.environ['GOOGLE_APPLICATION_CREDENTIALS'] = old_app_creds
     
     if require_write:
         raise ValueError(
@@ -236,15 +340,21 @@ def get_sheets_service(api_key: Optional[str] = None,
     raise ValueError(
         "No authentication method provided. Please provide either an API key "
         "(for read-only) or service account credentials path, "
-        "or set API_KEY or SERVICE_ACCOUNT_FILE environment variables."
+        "or set SHEETS_API_KEY or SERVICE_ACCOUNT_FILE environment variables."
     )
 
 
 def read_companies_from_sheet(spreadsheet_id: str, 
                              range_name: str = "A2:D",
                              api_key: Optional[str] = None,
-                             credentials_path: Optional[str] = None) -> List[Dict[str, str]]:
-    """Read company data from a Google Sheet.
+                             credentials_path: Optional[str] = None,
+                             try_public: bool = True) -> List[Dict[str, str]]:
+    """Read company data from a Google Sheet using multiple methods.
+    
+    This function tries multiple authentication methods in order:
+    1. Service account credentials (if provided)
+    2. API key (if provided)
+    3. Public sheet access (no auth, if try_public=True)
     
     Args:
         spreadsheet_id: The ID of the Google Sheet to read from.
@@ -253,14 +363,17 @@ def read_companies_from_sheet(spreadsheet_id: str,
             industry, company_domain but will tolerate shorter rows.
         api_key: Optional API key for authentication.
         credentials_path: Optional path to service account credentials.
+        try_public: If True, will attempt to read as public sheet if other methods fail.
     
     Returns:
         A list of company dictionaries with keys: company_id, company_name,
         industry, company_domain.
     """
-    service = get_sheets_service(api_key, credentials_path)
-    
+    # Method 1: Try with credentials/API key
     try:
+        service = get_sheets_service(api_key, credentials_path)
+        
+        print(f"→ Attempting to read from spreadsheet {spreadsheet_id}, range {range_name}")
         result = service.spreadsheets().values().get(
             spreadsheetId=spreadsheet_id, 
             range=range_name
@@ -282,11 +395,110 @@ def read_companies_from_sheet(spreadsheet_id: str,
                 "company_domain": normalized[3],
             })
         
+        print(f"✓ Successfully read {len(companies)} companies from Google Sheets (authenticated)")
         return companies
     
     except Exception as e:
-        print(f"Error reading from Google Sheet: {e}")
+        print(f"✗ Authenticated read failed: {e}")
+        
+        # Method 2: Try public sheet access
+        if try_public:
+            print("\n→ Attempting public sheet access (no authentication)...")
+            companies = read_companies_from_public_sheet(spreadsheet_id, range_name)
+            if companies:
+                return companies
+        
+        print(f"\n✗ All methods failed to read from Google Sheet")
+        import traceback
+        traceback.print_exc()
         return []
+
+
+def get_companies_from_source(
+    google_sheets_url: Optional[str] = None,
+    csv_path: Optional[str] = None,
+    spreadsheet_range: str = "A2:D",
+    api_key: Optional[str] = None,
+    credentials_path: Optional[str] = None,
+    try_public: bool = True
+) -> List[Dict[str, str]]:
+    """Get companies from either Google Sheets or CSV file, with fallback logic.
+    
+    This is a convenience function that handles the logic of choosing between
+    Google Sheets and CSV based on what's provided. It tries multiple Google
+    Sheets access methods before falling back to CSV.
+    
+    Priority:
+    1. If google_sheets_url is provided and valid, try Google Sheets with:
+       a. Service account credentials (if available)
+       b. API key (if available)
+       c. Public sheet access (no auth)
+    2. Fall back to CSV file
+    
+    Args:
+        google_sheets_url: Optional Google Sheets URL or spreadsheet ID
+        csv_path: Optional path to CSV file. If None, uses default location.
+        spreadsheet_range: Range to read from Google Sheets (default: "A2:D")
+        api_key: Optional API key for Google Sheets authentication
+        credentials_path: Optional path to service account credentials
+        try_public: If True, will attempt public sheet access as fallback
+    
+    Returns:
+        List of company dictionaries, or empty list if both sources fail
+    """
+    # Auto-discover credentials if not provided
+    if not api_key and not credentials_path:
+        # First try to find service account
+        credentials_path = setup_service_account_auth()
+        # If no service account, try API key
+        if not credentials_path:
+            api_key = os.getenv("SHEETS_API_KEY")
+            if api_key:
+                print(f"✓ Found SHEETS_API_KEY environment variable")
+    
+    # Try Google Sheets first if URL is provided
+    if google_sheets_url:
+        spreadsheet_id = extract_spreadsheet_id(google_sheets_url)
+        if spreadsheet_id:
+            print(f"\n{'='*60}")
+            print(f"Attempting to read from Google Sheets")
+            print(f"Spreadsheet ID: {spreadsheet_id}")
+            print(f"Range: {spreadsheet_range}")
+            print(f"{'='*60}\n")
+            
+            companies = read_companies_from_sheet(
+                spreadsheet_id=spreadsheet_id,
+                range_name=spreadsheet_range,
+                api_key=api_key,
+                credentials_path=credentials_path,
+                try_public=try_public
+            )
+            if companies:
+                print(f"\n{'='*60}")
+                print(f"✓ Successfully loaded {len(companies)} companies from Google Sheets")
+                print(f"{'='*60}\n")
+                return companies
+            else:
+                print("\n✗ Failed to load from Google Sheets, falling back to CSV\n")
+        else:
+            print(f"\n✗ Invalid Google Sheets URL provided: {google_sheets_url}")
+            print("Falling back to CSV\n")
+    
+    # Fall back to CSV
+    if csv_path is None:
+        csv_path = root_dir / "data" / "companies.csv"
+    
+    print(f"\n{'='*60}")
+    print(f"Reading from CSV file: {csv_path}")
+    print(f"{'='*60}\n")
+    
+    companies = get_companies_from_csv(csv_path)
+    if companies:
+        print(f"\n✓ Successfully loaded {len(companies)} companies from CSV\n")
+    else:
+        print(f"\n✗ Failed to load companies from CSV at {csv_path}\n")
+    
+    return companies
 
 
 def write_companies_to_sheet(companies: List[Dict[str, str]], 
@@ -455,7 +667,7 @@ def test_sheet_connection(spreadsheet_id: Optional[str] = None,
     
     Args:
         spreadsheet_id: Optional spreadsheet ID to test. If None, uses SPREADSHEET_ID from env.
-        api_key: Optional API key. If None, uses API_KEY from env.
+        api_key: Optional API key. If None, uses SHEETS_API_KEY from env.
     
     Returns:
         True if connection successful, False otherwise.
@@ -522,14 +734,7 @@ def setup_service_account_auth() -> Optional[str]:
             print(f"Found service account credentials at: {path}")
             return path
     
-    print("No service account credentials found.")
-    print("To use write operations, you need to:")
-    print("1. Create a service account in Google Cloud Console")
-    print("2. Download the JSON key file")
-    print("3. Either:")
-    print("   - Set SERVICE_ACCOUNT_FILE environment variable to the path")
-    print("   - Place the file at 'service_account.json' in current directory")
-    print("4. Share your Google Sheet with the service account email")
+    # No service account found
     return None
 
 
@@ -537,7 +742,7 @@ def setup_service_account_auth() -> Optional[str]:
 def main():
     """Main function demonstrating usage of the tools."""
     # Load configuration from environment
-    api_key = os.getenv("API_KEY")
+    api_key = os.getenv("SHEETS_API_KEY")
     spreadsheet_id = os.getenv("SPREADSHEET_ID")
     
     if not spreadsheet_id:
@@ -585,20 +790,24 @@ def main():
     # Set up service account authentication
     service_account_path = setup_service_account_auth()
     if not service_account_path:
-        print("Using API key authentication (read-only)")
+        print("No service account found, using API key or public access")
     else:
         print(f"Using service account credentials from: {service_account_path}")
     
     companies = read_companies_from_sheet(
         spreadsheet_id=spreadsheet_id,
-        range_name="'Sheet1'!A2:D",  # Skip header row
-        credentials_path=service_account_path
+        range_name="A2:D",  # Skip header row
+        credentials_path=service_account_path,
+        api_key=api_key,
+        try_public=True  # Will try public access if API key fails
     )
     
     if companies:
-        print(f"Found {len(companies)} companies:")
-        for company in companies:
-            print(f"  - {company['company_name']} ({company['company_id']})")
+        print(f"\nFound {len(companies)} companies:")
+        for i, company in enumerate(companies[:5]):  # Show first 5
+            print(f"  {i+1}. {company['company_name']} ({company['company_id']})")
+        if len(companies) > 5:
+            print(f"  ... and {len(companies) - 5} more")
     else:
         print("No companies found or error occurred")
     
@@ -621,13 +830,15 @@ def main():
         success = append_companies_to_sheet(
             companies=new_company,
             spreadsheet_id=spreadsheet_id,
-            range_name="'Sheet2'!A:D",
+            range_name="A:D",
             credentials_path=service_account_path
         )
         
         if success:
             print("✓ Successfully appended new company")
         else:
+
+            
             print("✗ Failed to append new company")
     else:
         print("\nSkipping write operations (no service account credentials)")
@@ -641,8 +852,11 @@ __all__ = [
     "get_companies_dict",
     "yield_companies",
     # Google Sheets functions
+    "extract_spreadsheet_id",
     "get_sheets_service",
     "read_companies_from_sheet",
+    "read_companies_from_public_sheet",
+    "get_companies_from_source",
     "write_companies_to_sheet",
     "append_companies_to_sheet",
     "get_sheet_as_csv",
