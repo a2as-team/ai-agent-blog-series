@@ -175,48 +175,59 @@ def yield_companies(csv_path: str = None) -> Iterator[Dict[str, str]]:
 
 
 # Google Sheets Functions
-def extract_spreadsheet_id(url_or_id: str) -> Optional[str]:
-    """Extract spreadsheet ID from a Google Sheets URL or return the ID if already provided.
-    
+def extract_spreadsheet_id(url_or_id: str) -> tuple[Optional[str], Optional[str]]:
+    """Extract spreadsheet ID and gid (sheet/tab ID) from a Google Sheets URL.
+
     Args:
         url_or_id: Either a full Google Sheets URL or just the spreadsheet ID
-    
+
     Returns:
-        The extracted spreadsheet ID, or None if extraction failed
-    
+        A tuple of (spreadsheet_id, gid) where gid is the specific sheet/tab ID or None
+
     Example:
         >>> extract_spreadsheet_id("https://docs.google.com/spreadsheets/d/1abc123/edit")
-        '1abc123'
+        ('1abc123', None)
+        >>> extract_spreadsheet_id("https://docs.google.com/spreadsheets/d/1abc123/edit?gid=123")
+        ('1abc123', '123')
         >>> extract_spreadsheet_id("1abc123")
-        '1abc123'
+        ('1abc123', None)
     """
     if not url_or_id:
-        return None
-    
-    # If it looks like a URL, extract the ID
+        return None, None
+
+    # If it looks like a URL, extract the ID and gid
     if "docs.google.com" in url_or_id:
         # Match pattern: /d/{SPREADSHEET_ID}/
         match = re.search(r'/d/([a-zA-Z0-9-_]+)', url_or_id)
-        if match:
-            return match.group(1)
-        return None
-    
-    # Otherwise assume it's already an ID
-    return url_or_id.strip()
+        if not match:
+            return None, None
+
+        spreadsheet_id = match.group(1)
+
+        # Extract gid parameter if present
+        gid_match = re.search(r'[?&#]gid=([0-9]+)', url_or_id)
+        gid = gid_match.group(1) if gid_match else None
+
+        return spreadsheet_id, gid
+
+    # Otherwise assume it's already an ID (no gid)
+    return url_or_id.strip(), None
 
 
-def read_companies_from_public_sheet(spreadsheet_id: str, 
-                                     range_name: str = "A2:D") -> List[Dict[str, str]]:
+def read_companies_from_public_sheet(spreadsheet_id: str,
+                                     range_name: str = "A2:D",
+                                     gid: Optional[str] = None) -> List[Dict[str, str]]:
     """Read company data from a PUBLIC Google Sheet (no authentication needed).
-    
-    This method works without any authentication if the sheet is set to 
+
+    This method works without any authentication if the sheet is set to
     "Anyone with the link can view". It's the most reliable method when you
     don't need write access.
-    
+
     Args:
         spreadsheet_id: The ID of the Google Sheet to read from.
         range_name: Not used for public export, but kept for API compatibility.
-    
+        gid: Optional sheet/tab ID (gid parameter from URL) to export a specific tab.
+
     Returns:
         A list of company dictionaries with keys: company_id, company_name,
         industry, company_domain.
@@ -226,36 +237,82 @@ def read_companies_from_public_sheet(spreadsheet_id: str,
     except ImportError:
         print("✗ requests library required for public sheet access")
         print("  Install with: pip install requests")
+        import logging
+        logging.error("requests library not installed - cannot read from Google Sheets")
         return []
-    
+
     # Google Sheets public CSV export URL
-    url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv"
-    
+    # If gid is provided, include it to export a specific tab/sheet
+    if gid:
+        url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv&gid={gid}"
+    else:
+        url = f"https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv"
+
     try:
         print(f"→ Attempting to read from public sheet (no auth) {spreadsheet_id}")
+        import logging
+        logging.info(f"Fetching Google Sheet as CSV: {url}")
+
         response = requests.get(url, timeout=10)
         response.raise_for_status()
-        
+
+        # Log the first 200 characters of the response for debugging
+        logging.info(f"Response status: {response.status_code}")
+        logging.info(f"Response preview: {response.text[:200]}")
+
         # Parse CSV
         from io import StringIO
-        
-        reader = csv.DictReader(StringIO(response.text))
+
+        csv_content = StringIO(response.text)
+        reader = csv.DictReader(csv_content)
         companies = []
-        
-        for row in reader:
+
+        # Check if required columns exist
+        fieldnames = reader.fieldnames
+        logging.info(f"CSV headers found: {fieldnames}")
+
+        required_fields = ["company_id", "company_name", "industry", "company_domain"]
+        missing_fields = [field for field in required_fields if field not in (fieldnames or [])]
+
+        if missing_fields:
+            logging.error(f"Missing required columns in Google Sheet: {missing_fields}")
+            logging.error(f"Found columns: {fieldnames}")
+            logging.error(f"Expected columns: {required_fields}")
+            print(f"✗ Missing columns: {missing_fields}")
+            print(f"  Found: {fieldnames}")
+            print(f"  Expected: {required_fields}")
+            return []
+
+        for row_num, row in enumerate(reader, start=2):  # Start at 2 because row 1 is header
             companies.append({
                 "company_id": row.get("company_id", ""),
                 "company_name": row.get("company_name", ""),
                 "industry": row.get("industry", ""),
                 "company_domain": row.get("company_domain", ""),
             })
-        
+
+        logging.info(f"Successfully parsed {len(companies)} companies from Google Sheet")
         print(f"✓ Successfully read {len(companies)} companies from public sheet")
         return companies
-        
-    except Exception as e:
-        print(f"✗ Error reading from public sheet: {e}")
+
+    except requests.exceptions.HTTPError as e:
+        error_msg = f"HTTP Error reading from public sheet: {e}"
+        print(f"✗ {error_msg}")
+        print(f"  Status code: {response.status_code if 'response' in locals() else 'N/A'}")
         print(f"  Make sure the sheet is set to 'Anyone with the link can view'")
+        print(f"  Go to: Share → Change to 'Anyone with the link' → Viewer")
+        import logging
+        logging.error(error_msg)
+        logging.error("Check sheet permissions: https://support.google.com/docs/answer/2494822")
+        return []
+    except Exception as e:
+        error_msg = f"Error reading from public sheet: {e}"
+        print(f"✗ {error_msg}")
+        print(f"  Make sure the sheet is set to 'Anyone with the link can view'")
+        import logging
+        logging.error(error_msg)
+        import traceback
+        logging.error(traceback.format_exc())
         return []
 
 
@@ -344,18 +401,19 @@ def get_sheets_service(api_key: Optional[str] = None,
     )
 
 
-def read_companies_from_sheet(spreadsheet_id: str, 
+def read_companies_from_sheet(spreadsheet_id: str,
                              range_name: str = "A2:D",
                              api_key: Optional[str] = None,
                              credentials_path: Optional[str] = None,
-                             try_public: bool = True) -> List[Dict[str, str]]:
+                             try_public: bool = True,
+                             gid: Optional[str] = None) -> List[Dict[str, str]]:
     """Read company data from a Google Sheet using multiple methods.
-    
+
     This function tries multiple authentication methods in order:
     1. Service account credentials (if provided)
     2. API key (if provided)
     3. Public sheet access (no auth, if try_public=True)
-    
+
     Args:
         spreadsheet_id: The ID of the Google Sheet to read from.
         range_name: A1-range specifying where company rows are stored. The
@@ -364,7 +422,8 @@ def read_companies_from_sheet(spreadsheet_id: str,
         api_key: Optional API key for authentication.
         credentials_path: Optional path to service account credentials.
         try_public: If True, will attempt to read as public sheet if other methods fail.
-    
+        gid: Optional sheet/tab ID for multi-sheet documents.
+
     Returns:
         A list of company dictionaries with keys: company_id, company_name,
         industry, company_domain.
@@ -404,7 +463,7 @@ def read_companies_from_sheet(spreadsheet_id: str,
         # Method 2: Try public sheet access
         if try_public:
             print("\n→ Attempting public sheet access (no authentication)...")
-            companies = read_companies_from_public_sheet(spreadsheet_id, range_name)
+            companies = read_companies_from_public_sheet(spreadsheet_id, range_name, gid=gid)
             if companies:
                 return companies
         
@@ -458,20 +517,23 @@ def get_companies_from_source(
     
     # Try Google Sheets first if URL is provided
     if google_sheets_url:
-        spreadsheet_id = extract_spreadsheet_id(google_sheets_url)
+        spreadsheet_id, gid = extract_spreadsheet_id(google_sheets_url)
         if spreadsheet_id:
             print(f"\n{'='*60}")
             print(f"Attempting to read from Google Sheets")
             print(f"Spreadsheet ID: {spreadsheet_id}")
+            if gid:
+                print(f"Sheet/Tab GID: {gid}")
             print(f"Range: {spreadsheet_range}")
             print(f"{'='*60}\n")
-            
+
             companies = read_companies_from_sheet(
                 spreadsheet_id=spreadsheet_id,
                 range_name=spreadsheet_range,
                 api_key=api_key,
                 credentials_path=credentials_path,
-                try_public=try_public
+                try_public=try_public,
+                gid=gid
             )
             if companies:
                 print(f"\n{'='*60}")
@@ -846,6 +908,74 @@ def main():
         print("API keys only support read operations.")
 
 
+def sync_google_sheet_to_csv(
+    google_sheets_url: str,
+    output_filename: str = "companies.csv"
+) -> Optional[str]:
+    """
+    Sync companies from Google Sheets to a local CSV file.
+
+    This function fetches company data from a Google Sheets URL and saves it
+    to a CSV file in the data directory. This is more reliable than direct
+    Google Sheets integration with agents.
+
+    Args:
+        google_sheets_url: The Google Sheets URL to sync from
+        output_filename: Name of the output CSV file (default: "companies.csv")
+
+    Returns:
+        Absolute path to the created CSV file if successful, None otherwise
+
+    Example:
+        >>> path = sync_google_sheet_to_csv("https://docs.google.com/spreadsheets/d/...")
+        >>> print(f"Synced to: {path}")
+    """
+    import logging
+
+    print(f"\n{'='*60}")
+    print(f"Syncing Google Sheets to Local CSV")
+    print(f"{'='*60}")
+    print(f"Google Sheets URL: {google_sheets_url}")
+    print(f"Output filename: {output_filename}")
+
+    # Fetch companies from Google Sheets
+    logging.info(f"Fetching companies from Google Sheets: {google_sheets_url}")
+    companies = get_companies_from_source(google_sheets_url=google_sheets_url)
+
+    if not companies:
+        logging.error("Failed to load companies from Google Sheets")
+        print(f"✗ Failed to sync - no companies loaded")
+        print(f"  Check that:")
+        print(f"    1. Sheet is set to 'Anyone with the link can view'")
+        print(f"    2. Sheet has columns: company_id, company_name, industry, company_domain")
+        return None
+
+    # Determine output path
+    output_path = root_dir / "data" / output_filename
+    output_path.parent.mkdir(exist_ok=True)
+
+    # Save to CSV
+    try:
+        with open(output_path, 'w', newline='', encoding='utf-8') as csvfile:
+            fieldnames = ['company_id', 'company_name', 'industry', 'company_domain']
+            writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
+
+            writer.writeheader()
+            for company in companies:
+                writer.writerow(company)
+
+        abs_path = str(output_path.absolute())
+        logging.info(f"Successfully synced {len(companies)} companies to {abs_path}")
+        print(f"✓ Synced {len(companies)} companies to: {output_filename}")
+        print(f"{'='*60}\n")
+        return abs_path
+
+    except Exception as e:
+        logging.error(f"Failed to write CSV file: {e}")
+        print(f"✗ Failed to save CSV: {e}")
+        return None
+
+
 __all__ = [
     # CSV functions
     "get_companies_from_csv",
@@ -857,6 +987,7 @@ __all__ = [
     "read_companies_from_sheet",
     "read_companies_from_public_sheet",
     "get_companies_from_source",
+    "sync_google_sheet_to_csv",
     "write_companies_to_sheet",
     "append_companies_to_sheet",
     "get_sheet_as_csv",
