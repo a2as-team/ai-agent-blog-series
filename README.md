@@ -103,30 +103,12 @@ companies = get_companies_from_csv()
 companies = get_companies_from_csv("path/to/companies.csv")
 
 # Working with Google Sheets
-from src.agents.tools.crm_tool import (
-    read_companies_from_sheet,
-    write_companies_to_sheet,
-    append_companies_to_sheet
-)
+from src.agents.tools.crm_tool import read_companies_from_sheet
 
 # Read from Google Sheet
 companies = read_companies_from_sheet(
     spreadsheet_id="your-spreadsheet-id",
     api_key="your-api-key"  # Optional if set in .env
-)
-
-# Write to Google Sheet (requires service account)
-success = write_companies_to_sheet(
-    companies=[{"company_id": "1", "company_name": "Test Co"}],
-    spreadsheet_id="your-spreadsheet-id",
-    credentials_path="path/to/service-account.json"
-)
-
-# Append to Google Sheet (requires service account)
-success = append_companies_to_sheet(
-    companies=[{"company_id": "2", "company_name": "New Co"}],
-    spreadsheet_id="your-spreadsheet-id",
-    credentials_path="path/to/service-account.json"
 )
 ```
 

@@ -13,8 +13,9 @@ from google.genai import types
 # Import the top-level agents from the other modules
 from agents.company_researcher import root_agent as company_researcher_agent_wrapper
 from agents.briefing_agent import root_agent as sales_briefing_agent
-from agents.tools.crm_tool import get_companies_from_csv
-from agents.tools.sync_sheet_tool import sync_google_sheet
+from agents.tools.crm_tool import get_companies_from_csv, sync_google_sheet_to_csv
+
+
 
 
 
@@ -25,83 +26,33 @@ class CompanyLoopController(BaseAgent):
         self, ctx: InvocationContext
     ) -> AsyncGenerator[Event, None]:
         """Gets the next company to process and passes it to the research pipeline."""
-
-        # Initialize required session state keys to prevent template variable errors
-        # These will be properly set later when we have the actual data
-        if "current_company_name" not in ctx.session.state:
-            ctx.session.state["current_company_name"] = ""
-        if "research_findings" not in ctx.session.state:
-            ctx.session.state["research_findings"] = ""
-        if "report_sections" not in ctx.session.state:
-            ctx.session.state["report_sections"] = ""
-
+        
         # Check if we have user information, if not, collect it first
         user_first_name = ctx.session.state.get("user_first_name")
         user_email = ctx.session.state.get("user_email")
-
-        logging.info(f"=== CompanyLoopController Session State Check ===")
-        logging.info(f"user_first_name: {user_first_name}")
-        logging.info(f"user_email: {user_email}")
-        logging.info(f"companies loaded: {'companies' in ctx.session.state}")
-
+        
         if not user_first_name or not user_email:
-            logging.warning("❌ User information missing, need to collect before proceeding")
-            logging.warning("Waiting for orchestrator to collect this information...")
-            # Don't proceed with company processing until we have all required info
+            logging.info("User information missing, need to collect first name and email")
+            # Don't proceed with company processing until we have user info
             yield Event(
                 author=self.name,
-                content={},
-                actions=EventActions(escalate=True)  # Escalate to stop the loop
+                content={}
             )
-            return
-
-        # Load companies if not already loaded
+        else:
+            logging.info(f"User information available: {user_first_name}, {user_email}")
+            # Proceed with company processing
+            
+        
         if "companies" not in ctx.session.state:
-            logging.info("=== LOADING COMPANY DATA ===")
-            logging.info("📁 Loading companies from default CSV file: data/companies.csv")
-            logging.info("💡 Tip: To use Google Sheets data, run: python sync_companies.py <google_sheets_url>")
-
-            # Always use the default CSV file
-            ctx.session.state["companies"] = get_companies_from_csv(
-                "data/companies.csv"
-            )
-
+            logging.info("First run, getting company list from companies.csv")
+            ctx.session.state["companies"] = get_companies_from_csv()
             ctx.session.state["company_index"] = 0
             ctx.session.state["all_reports"] = []
             # Initialize keys for the downstream agents
             ctx.session.state["research_findings"] = ""
             ctx.session.state["report_sections"] = ""
 
-            # Log success/failure
-            num_companies = len(ctx.session.state.get("companies", []))
-            if num_companies > 0:
-                logging.info(f"✅ Successfully loaded {num_companies} companies")
-                # Log first few company names for verification
-                for i, comp in enumerate(ctx.session.state["companies"][:3]):
-                    logging.info(f"  {i+1}. {comp.get('company_name', 'N/A')}")
-                if num_companies > 3:
-                    logging.info(f"  ... and {num_companies - 3} more")
-            else:
-                logging.error("❌ Failed to load companies - empty list returned")
-                logging.error("The system cannot proceed without company data")
-                # Don't proceed if no companies loaded
-                yield Event(
-                    author=self.name,
-                    content={},
-                    actions=EventActions(escalate=True)
-                )
-                return
-
-        companies = ctx.session.state.get("companies", [])
-        if not companies:
-            logging.error("❌ No companies in session state - cannot proceed")
-            yield Event(
-                author=self.name,
-                content={},
-                actions=EventActions(escalate=True)
-            )
-            return
-
+        companies = ctx.session.state["companies"]
         index = ctx.session.state.get("company_index", 0)
 
         if index < len(companies):
@@ -230,74 +181,53 @@ root_agent = Agent(
     model="gemini-2.5-pro",
     description="Manages the entire company research workflow.",
     instruction=("""
-        Your primary function is to set up the system and collect user information.
-
+  
+        Your primary function is to greet the user and collect their name, email and an optional Google Sheets link.
         Your very first response to the user must be the following text verbatim, and nothing else:
         {Welcome! This is the Company Research & Outreach System. This system will research companies from your database and generate comprehensive reports with key insights.
+        Before we begin, I need to collect some information from you:
+           1. Please provide your first name
+           2. Please provide your email address
+           3. (Optional) If you have a Google Sheets URL with your company data, please provide it now. If not, I'll use the existing companies.csv file.
+        Once I have your information, I will proceed to research the companies and generate reports for you.}
 
-        Before we begin, I need to set up your data source:
-           • Would you like to sync data from Google Sheets? (yes/no)
-           • If yes, I'll download the data to use for research
-           • If no, I'll use the existing companies.csv file
+        If the user provides a Google Sheets URL, you must call the sync_google_sheet_to_csv tool with the provided URL.
+        This will sync the Google Sheets data to the companies.csv file, overwriting it with the latest data.
+        If the sync fails, inform the user and ask if they want to proceed with the existing companies.csv file.
 
-        Please respond with 'yes' to sync from Google Sheets, or 'no' to use the existing CSV.}
+        You are responsible for collecting user information and storing it in session state.
 
-        WORKFLOW - FOLLOW IN THIS EXACT ORDER:
-
-        STEP 1: Data Source Setup
-        ===========================
-        Check if 'data_synced' exists in session state.
-        If NOT in session state:
-          a) Ask: "Would you like to sync from Google Sheets? (yes/no)"
-          b) If user says YES:
-             - Ask: "Please provide the Google Sheets URL"
-             - When they provide URL: CALL sync_google_sheet(google_sheets_url=<url>)
-             - If tool returns success=True:
-               * Tell user: "✓ Successfully synced data from Google Sheets!"
-               * SAVE TO SESSION STATE: key='data_synced', value=True
-               * Proceed to Step 2
-             - If tool returns success=False:
-               * Tell user the error from the tool
-               * Ask: "Please provide a different URL or type 'no' to use existing CSV"
-          c) If user says NO:
-             - Tell user: "OK, using existing companies.csv file"
-             - SAVE TO SESSION STATE: key='data_synced', value=True
-             - Proceed to Step 2
-
-        STEP 2: Collect User Information
-        ===================================
-        Only proceed when 'data_synced' is True in session state.
-
-        a) Check if 'user_first_name' exists in session state
-           - If NOT: Ask "What's your first name?"
-           - When provided: SAVE TO SESSION STATE key='user_first_name', value=<name>
-
-        b) Check if 'user_email' exists in session state
-           - If NOT: Ask "What's your email address?"
-           - When provided: SAVE TO SESSION STATE key='user_email', value=<email>
-
-        STEP 3: Complete Setup
-        ========================
-        When ALL THREE are in session state: 'data_synced', 'user_first_name', 'user_email':
-        - Tell user: "Setup complete! Beginning company research..."
-        - DO NOT ask for anything else
-        - Let the system proceed
-
-        CRITICAL RULES:
-        - MUST do Step 1 (data sync) BEFORE Step 2 (user info)
-        - MUST call sync_google_sheet tool if user provides a Google Sheets URL
-        - Session state keys must be EXACT: 'data_synced', 'user_first_name', 'user_email'
-        - Be professional and concise
+            Your job is to:
+            1. Check if 'user_first_name' and 'user_email' already exist in session state
+            2. If both exist, confirm and proceed
+            3. If either is missing, collect the missing information from the user
+            4. Save the information using these exact session state keys:
+               - 'user_first_name': Store the user's first name
+               - 'user_email': Store the user's email address
+            
+            IMPORTANT BEHAVIOR:
+            - Always check session state first before asking for information
+            - Only ask for information that's actually missing
+            - Save responses immediately to session state
+            - Confirm when information has been saved
+            - Be professional and concise
+            
+            Example flow:
+            - If no info: "I need your first name, email and an optional Google Sheets URL. Please provide your first name:"
+            - After getting name: "Thanks! Now your email address:"
+            - After getting email: "Great! Lastly, if you have a Google Sheets URL with your company data, please provide it now. If not, just say 'No'."
+            - After getting email: "Perfect! Information saved. Proceeding with company research."
+            - If Google Sheets URL provided: "Syncing data from the provided Google Sheets URL..."
+            - If info exists: "I have your information on file. Proceeding with research."
 
     """
 
     ),
-    tools=[sync_google_sheet],
+    tools=[sync_google_sheet_to_csv],
      generate_content_config=types.GenerateContentConfig(
         temperature=0,
         ),
     sub_agents=[
-      
         LoopAgent(
             name="company_processing_loop",
             description="Loops through the list of companies to research.",

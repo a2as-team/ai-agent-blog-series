@@ -1,48 +1,7 @@
-# crm_tool.py (Complete version with both API key and public sheet methods)
-"""
-Companies data management tools for Google ADK project.
-
-This module provides utilities for reading and managing company data from CSV files
-and Google Sheets. It supports both service account and API key authentication for
-Google Sheets integration.
-
-Required Dependencies:
-    poetry add google-api-python-client google-auth google-auth-oauthlib python-dotenv requests
-
-AUTHENTICATION REQUIREMENTS:
-- READ operations: Can use API key OR service account credentials OR public sheet access
-- WRITE operations: MUST use service account credentials (API keys don't support writes)
-
-Environment Variables:
-- SHEETS_API_KEY: Google API key (for read-only operations)
-- SERVICE_ACCOUNT_FILE: Path to service account JSON file (for read/write operations)
-- SPREADSHEET_ID: Default spreadsheet ID to use
-
-To set up service account for write operations:
-1. Go to Google Cloud Console (https://console.cloud.google.com)
-2. Create/select a project and enable Google Sheets API
-3. Create a service account (IAM & Admin > Service Accounts)
-4. Download JSON key file
-5. Share your Google Sheet with the service account email address
-6. Set SERVICE_ACCOUNT_FILE environment variable to the JSON file path
-
-Example usage:
-    # Read operations (works with API key or public sheet)
-    from tools.companies_tools import read_companies_from_sheet
-    companies = read_companies_from_sheet(spreadsheet_id="your-id")
-    
-    # Write operations (requires service account)
-    from tools.companies_tools import append_companies_to_sheet
-    success = append_companies_to_sheet(
-        companies=[{"company_id": "1", "company_name": "Test Co"}],
-        spreadsheet_id="your-id",
-        credentials_path="service_account.json"
-    )
-"""
-
 import csv
 import os
 import re
+import logging
 from typing import List, Dict, Iterator, Optional, Any
 from dotenv import load_dotenv
 from pathlib import Path
@@ -100,78 +59,6 @@ def get_companies_from_csv(csv_path: str = None) -> List[Dict[str, str]]:
     return companies
 
 
-def get_companies_dict(csv_path: str = None) -> Dict[str, Dict[str, str]]:
-    if csv_path is None:
-        csv_path = root_dir / "data" / "companies.csv"
-    """Read companies from a CSV into a dictionary keyed by company_id.
-    
-    Rows without a ``company_id`` are ignored. The returned mapping is useful
-    when callers need O(1) access to a company by id rather than scanning a
-    list.
-    
-    Args:
-        csv_path: Path to the CSV file.
-    
-    Returns:
-        A dictionary mapping ``company_id`` -> company-detail-dict. Each value
-        is a dictionary with the keys ``company_name``, ``industry``, and
-        ``company_domain``. Leading/trailing whitespace is stripped from
-        string values.
-    """
-    companies: Dict[str, Dict[str, str]] = {}
-    csv_path = os.fspath(csv_path)
-    
-    try:
-        with open(csv_path, newline="", encoding="utf-8") as csvfile:
-            reader = csv.DictReader(csvfile)
-            for row in reader:
-                company_id = (row.get("company_id") or "").strip()
-                if not company_id:
-                    # skip rows without an id
-                    continue
-                companies[company_id] = {
-                    "company_name": row.get("company_name", "").strip(),
-                    "industry": row.get("industry", "").strip(),
-                    "company_domain": row.get("company_domain", "").strip(),
-                }
-    except FileNotFoundError:
-        print(f"Warning: CSV file not found at {csv_path}")
-        return {}
-    
-    return companies
-
-
-def yield_companies(csv_path: str = None) -> Iterator[Dict[str, str]]:
-    if csv_path is None:
-        csv_path = root_dir / "data" / "companies.csv"
-    """Yield company rows from a CSV one at a time.
-    
-    This generator yields dictionaries in the same shape as
-    :func:`get_companies_from_csv` but reads and yields rows lazily. Use this
-    when processing large CSVs to avoid loading the entire dataset into
-    memory.
-    
-    Args:
-        csv_path: Path to the CSV file.
-    
-    Yields:
-        dict: A single company dictionary per iteration.
-    """
-    csv_path = os.fspath(csv_path)
-    
-    try:
-        with open(csv_path, newline="", encoding="utf-8") as csvfile:
-            reader = csv.DictReader(csvfile)
-            for row in reader:
-                yield {
-                    "company_id": row.get("company_id", ""),
-                    "company_name": row.get("company_name", ""),
-                    "industry": row.get("industry", ""),
-                    "company_domain": row.get("company_domain", ""),
-                }
-    except FileNotFoundError:
-        print(f"Warning: CSV file not found at {csv_path}")
-        return
 
 
 # Google Sheets Functions
@@ -563,194 +450,6 @@ def get_companies_from_source(
     return companies
 
 
-def write_companies_to_sheet(companies: List[Dict[str, str]], 
-                            spreadsheet_id: str,
-                            range_name: str = "A2",
-                            api_key: Optional[str] = None,
-                            credentials_path: Optional[str] = None) -> bool:
-    """Write company data to a Google Sheet.
-    
-    NOTE: This function requires service account credentials. API keys do not
-    support write operations.
-    
-    This function performs a single values.update call which overwrites the
-    destination range. For append behavior, use append_companies_to_sheet.
-    
-    Args:
-        companies: The list of company data to write.
-        spreadsheet_id: The ID of the Google Sheet to write to.
-        range_name: The A1 notation of the top-left cell to start writing to.
-        api_key: Not used for write operations (included for API consistency).
-        credentials_path: Path to service account credentials (REQUIRED).
-    
-    Returns:
-        True if successful, False otherwise.
-    """
-    if api_key and not credentials_path:
-        print("Error: Write operations require service account credentials. API keys are read-only.")
-        print("Please provide credentials_path or set SERVICE_ACCOUNT_FILE environment variable.")
-        return False
-    
-    try:
-        service = get_sheets_service(api_key=None, credentials_path=credentials_path, require_write=True)
-    except ValueError as e:
-        print(f"Authentication error: {e}")
-        return False
-    
-    values = [[
-        c.get("company_id", ""),
-        c.get("company_name", ""),
-        c.get("industry", ""),
-        c.get("company_domain", ""),
-    ] for c in companies]
-    
-    body = {"values": values}
-    
-    try:
-        service.spreadsheets().values().update(
-            spreadsheetId=spreadsheet_id,
-            range=range_name,
-            valueInputOption="RAW",
-            body=body,
-        ).execute()
-        return True
-    except Exception as e:
-        print(f"Error writing to Google Sheet: {e}")
-        return False
-
-
-def append_companies_to_sheet(companies: List[Dict[str, str]], 
-                             spreadsheet_id: str,
-                             range_name: str = "A:D",
-                             api_key: Optional[str] = None,
-                             credentials_path: Optional[str] = None) -> bool:
-    """Append company data to a Google Sheet.
-    
-    NOTE: This function requires service account credentials. API keys do not
-    support write operations.
-    
-    This function appends new rows to the sheet without overwriting existing data.
-    
-    Args:
-        companies: The list of company data to append.
-        spreadsheet_id: The ID of the Google Sheet to append to.
-        range_name: The A1 notation of the range to append to (e.g., "A:D").
-        api_key: Not used for write operations (included for API consistency).
-        credentials_path: Path to service account credentials (REQUIRED).
-    
-    Returns:
-        True if successful, False otherwise.
-    """
-    if api_key and not credentials_path:
-        print("Error: Append operations require service account credentials. API keys are read-only.")
-        print("Please provide credentials_path or set SERVICE_ACCOUNT_FILE environment variable.")
-        return False
-    
-    try:
-        service = get_sheets_service(api_key=None, credentials_path=credentials_path, require_write=True)
-    except ValueError as e:
-        print(f"Authentication error: {e}")
-        return False
-    
-    values = [[
-        c.get("company_id", ""),
-        c.get("company_name", ""),
-        c.get("industry", ""),
-        c.get("company_domain", ""),
-    ] for c in companies]
-    
-    body = {"values": values}
-    
-    try:
-        service.spreadsheets().values().append(
-            spreadsheetId=spreadsheet_id,
-            range=range_name,
-            valueInputOption="RAW",
-            insertDataOption="INSERT_ROWS",
-            body=body,
-        ).execute()
-        return True
-    except Exception as e:
-        print(f"Error appending to Google Sheet: {e}")
-        return False
-
-
-def get_sheet_as_csv(spreadsheet_id: str,
-                    range_name: str = "A1:Z",
-                    api_key: Optional[str] = None,
-                    credentials_path: Optional[str] = None) -> str:
-    """Read a Google Sheet and return its contents as CSV string.
-    
-    Args:
-        spreadsheet_id: The ID of the Google Sheet to read from.
-        range_name: A1-range specifying which cells to read.
-        api_key: Optional API key for authentication.
-        credentials_path: Optional path to service account credentials.
-    
-    Returns:
-        CSV-formatted string of the sheet contents.
-    """
-    service = get_sheets_service(api_key, credentials_path)
-    
-    try:
-        result = service.spreadsheets().values().get(
-            spreadsheetId=spreadsheet_id,
-            range=range_name
-        ).execute()
-        
-        values = result.get('values', [])
-        
-        if not values:
-            return ""
-        
-        # Convert to CSV format
-        output = []
-        for row in values:
-            # Escape values that contain commas or quotes
-            escaped_row = []
-            for cell in row:
-                cell_str = str(cell) if cell is not None else ""
-                if ',' in cell_str or '"' in cell_str or '\n' in cell_str:
-                    cell_str = '"' + cell_str.replace('"', '""') + '"'
-                escaped_row.append(cell_str)
-            output.append(','.join(escaped_row))
-        
-        return '\n'.join(output)
-    
-    except Exception as e:
-        print(f"Error reading from Google Sheet: {e}")
-        return ""
-
-
-# Utility function for quick testing
-def test_sheet_connection(spreadsheet_id: Optional[str] = None,
-                         api_key: Optional[str] = None) -> bool:
-    """Test connection to Google Sheets API.
-    
-    Args:
-        spreadsheet_id: Optional spreadsheet ID to test. If None, uses SPREADSHEET_ID from env.
-        api_key: Optional API key. If None, uses SHEETS_API_KEY from env.
-    
-    Returns:
-        True if connection successful, False otherwise.
-    """
-    spreadsheet_id = spreadsheet_id or os.getenv("SPREADSHEET_ID")
-    if not spreadsheet_id:
-        print("No spreadsheet ID provided")
-        return False
-    
-    try:
-        companies = read_companies_from_sheet(
-            spreadsheet_id=spreadsheet_id,
-            range_name="A1:D1",  # Just read header
-            api_key=api_key
-        )
-        print(f"✓ Successfully connected to sheet {spreadsheet_id}")
-        return True
-    except Exception as e:
-        print(f"✗ Failed to connect: {e}")
-        return False
-
 
 def setup_service_account_auth() -> Optional[str]:
     """Helper function to set up service account authentication.
@@ -799,129 +498,19 @@ def setup_service_account_auth() -> Optional[str]:
     # No service account found
     return None
 
-
-# Main function for CLI usage
-def main():
-    """Main function demonstrating usage of the tools."""
-    # Load configuration from environment
-    api_key = os.getenv("SHEETS_API_KEY")
-    spreadsheet_id = os.getenv("SPREADSHEET_ID")
-    
-    if not spreadsheet_id:
-        print("Error: SPREADSHEET_ID environment variable not set")
-        return
-    
-    print(f"Reading from spreadsheet: {spreadsheet_id}")
-    
-    print("\n" + "="*50)
-    print("CSV Functions Demo")
-    print("="*50)
-    
-    # Test get_companies_from_csv
-    print("\nTesting get_companies_from_csv:")
-    companies_list = get_companies_from_csv()
-    if companies_list:
-        print(f"Found {len(companies_list)} companies in CSV")
-        print(f"First company: {companies_list[0]}")
-    else:
-        print("No companies found in CSV or file not found")
-    
-    # Test get_companies_dict
-    print("\nTesting get_companies_dict:")
-    companies_dict = get_companies_dict()
-    if companies_dict:
-        print(f"Found {len(companies_dict)} companies in dictionary")
-        first_id = next(iter(companies_dict))
-        print(f"First company (ID: {first_id}): {companies_dict[first_id]}")
-    else:
-        print("No companies found in CSV or file not found")
-    
-    # Test yield_companies
-    print("\nTesting yield_companies:")
-    company_count = 0
-    for company in yield_companies():
-        company_count += 1
-        if company_count <= 3:  # Only show first 3 companies
-            print(f"Yielded company: {company['company_name']}")
-    print(f"Total companies yielded: {company_count}")
-    
-    print("\n" + "="*50)
-    print("Google Sheets Operations Demo")
-    print("="*50)
-    
-    # Set up service account authentication
-    service_account_path = setup_service_account_auth()
-    if not service_account_path:
-        print("No service account found, using API key or public access")
-    else:
-        print(f"Using service account credentials from: {service_account_path}")
-    
-    companies = read_companies_from_sheet(
-        spreadsheet_id=spreadsheet_id,
-        range_name="A2:D",  # Skip header row
-        credentials_path=service_account_path,
-        api_key=api_key,
-        try_public=True  # Will try public access if API key fails
-    )
-    
-    if companies:
-        print(f"\nFound {len(companies)} companies:")
-        for i, company in enumerate(companies[:5]):  # Show first 5
-            print(f"  {i+1}. {company['company_name']} ({company['company_id']})")
-        if len(companies) > 5:
-            print(f"  ... and {len(companies) - 5} more")
-    else:
-        print("No companies found or error occurred")
-    
-    # Demonstrate write operations (requires service account)
-    print("\n" + "="*50)
-    print("Write Operations Demo")
-    print("="*50)
-    
-    service_account_path = setup_service_account_auth()
-    if service_account_path:
-        # Example: Append a new company
-        new_company = [{
-            "company_id": "TEST001",
-            "company_name": "Test Company",
-            "industry": "Technology",
-            "company_domain": "testcompany.com",
-        }]
-        
-        print("\nAttempting to append new company...")
-        success = append_companies_to_sheet(
-            companies=new_company,
-            spreadsheet_id=spreadsheet_id,
-            range_name="A:D",
-            credentials_path=service_account_path
-        )
-        
-        if success:
-            print("✓ Successfully appended new company")
-        else:
-
-            
-            print("✗ Failed to append new company")
-    else:
-        print("\nSkipping write operations (no service account credentials)")
-        print("Write operations require service account credentials.")
-        print("API keys only support read operations.")
-
-
 def sync_google_sheet_to_csv(
     google_sheets_url: str,
-    output_filename: str = "companies.csv"
+    output_filename: Optional[str] = None
 ) -> Optional[str]:
     """
     Sync companies from Google Sheets to a local CSV file.
 
     This function fetches company data from a Google Sheets URL and saves it
-    to a CSV file in the data directory. This is more reliable than direct
-    Google Sheets integration with agents.
+    to a CSV file in the data directory. By default, it overwrites companies.csv.
 
     Args:
         google_sheets_url: The Google Sheets URL to sync from
-        output_filename: Name of the output CSV file (default: "companies.csv")
+        output_filename: Optional name of the output CSV file. If None, defaults to "companies.csv"
 
     Returns:
         Absolute path to the created CSV file if successful, None otherwise
@@ -931,6 +520,10 @@ def sync_google_sheet_to_csv(
         >>> print(f"Synced to: {path}")
     """
     import logging
+
+    # Use default filename if not provided
+    if output_filename is None:
+        output_filename = "companies.csv"
 
     print(f"\n{'='*60}")
     print(f"Syncing Google Sheets to Local CSV")
@@ -975,12 +568,9 @@ def sync_google_sheet_to_csv(
         print(f"✗ Failed to save CSV: {e}")
         return None
 
-
 __all__ = [
     # CSV functions
     "get_companies_from_csv",
-    "get_companies_dict",
-    "yield_companies",
     # Google Sheets functions
     "extract_spreadsheet_id",
     "get_sheets_service",
@@ -988,13 +578,6 @@ __all__ = [
     "read_companies_from_public_sheet",
     "get_companies_from_source",
     "sync_google_sheet_to_csv",
-    "write_companies_to_sheet",
-    "append_companies_to_sheet",
-    "get_sheet_as_csv",
-    "test_sheet_connection",
     "setup_service_account_auth",
 ]
 
-
-if __name__ == '__main__':
-    main()
