@@ -13,7 +13,9 @@ from google.genai import types
 # Import the top-level agents from the other modules
 from agents.company_researcher import root_agent as company_researcher_agent_wrapper
 from agents.briefing_agent import root_agent as sales_briefing_agent
-from agents.tools.crm_tool import get_companies_from_csv
+from agents.tools.crm_tool import get_companies_from_csv, sync_google_sheet_to_csv
+
+
 
 
 
@@ -42,10 +44,8 @@ class CompanyLoopController(BaseAgent):
             
         
         if "companies" not in ctx.session.state:
-            logging.info("First run, getting company list.")
-            ctx.session.state["companies"] = get_companies_from_csv(
-                "data/companies.csv"
-            )
+            logging.info("First run, getting company list from companies.csv")
+            ctx.session.state["companies"] = get_companies_from_csv()
             ctx.session.state["company_index"] = 0
             ctx.session.state["all_reports"] = []
             # Initialize keys for the downstream agents
@@ -181,16 +181,22 @@ root_agent = Agent(
     model="gemini-2.5-pro",
     description="Manages the entire company research workflow.",
     instruction=("""
-        Your primary function is to greet the user and collect their name and email.
+  
+        Your primary function is to greet the user and collect their name, email and an optional Google Sheets link.
         Your very first response to the user must be the following text verbatim, and nothing else:
         {Welcome! This is the Company Research & Outreach System. This system will research companies from your database and generate comprehensive reports with key insights.
         Before we begin, I need to collect some information from you:
            1. Please provide your first name
            2. Please provide your email address
+           3. (Optional) If you have a Google Sheets URL with your company data, please provide it now. If not, I'll use the existing companies.csv file.
         Once I have your information, I will proceed to research the companies and generate reports for you.}
-                 
+
+        If the user provides a Google Sheets URL, you must call the sync_google_sheet_to_csv tool with the provided URL.
+        This will sync the Google Sheets data to the companies.csv file, overwriting it with the latest data.
+        If the sync fails, inform the user and ask if they want to proceed with the existing companies.csv file.
+
         You are responsible for collecting user information and storing it in session state.
-            
+
             Your job is to:
             1. Check if 'user_first_name' and 'user_email' already exist in session state
             2. If both exist, confirm and proceed
@@ -207,19 +213,21 @@ root_agent = Agent(
             - Be professional and concise
             
             Example flow:
-            - If no info: "I need your first name and email. Please provide your first name:"
+            - If no info: "I need your first name, email and an optional Google Sheets URL. Please provide your first name:"
             - After getting name: "Thanks! Now your email address:"
+            - After getting email: "Great! Lastly, if you have a Google Sheets URL with your company data, please provide it now. If not, just say 'No'."
             - After getting email: "Perfect! Information saved. Proceeding with company research."
+            - If Google Sheets URL provided: "Syncing data from the provided Google Sheets URL..."
             - If info exists: "I have your information on file. Proceeding with research."
-        
+
     """
-       
+
     ),
+    tools=[sync_google_sheet_to_csv],
      generate_content_config=types.GenerateContentConfig(
         temperature=0,
         ),
     sub_agents=[
-      
         LoopAgent(
             name="company_processing_loop",
             description="Loops through the list of companies to research.",
