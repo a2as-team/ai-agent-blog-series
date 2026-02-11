@@ -1,0 +1,598 @@
+manifest:
+  version: "0.1.3"
+  schema: https://a2as.org/cert/schema
+  subject:
+    name: mayopepe/ai-agent-blog-series
+    source: https://github.com/mayopepe/ai-agent-blog-series
+    branch: main
+    commit: "81eaaa9d"
+    scope: [src/agents/company_researcher/company_researcher.py, src/agents/briefing_agent/__init__.py, src/agents/tools/crm_tool.py,
+      src/agents/__init__.py, src/agents/orchestrator.py, src/agents/briefing_agent/briefing_agent.py, src/agents/company_researcher/__init__.py]
+  issued:
+    by: A2AS.org
+    at: '2026-02-11T16:40:09Z'
+    url: https://a2as.org/certified/agents/mayopepe/ai-agent-blog-series
+  signatures:
+    digest: sha256:hlbC7HesFwv8cod-j5xkp01Xd36E6e9cJ8oKhpk_bv0
+    key: ed25519:u7JIEX8yxPMwzAYzHkDTx8iP0BSP5l6bZR4pTMUzkgE
+    sig: ed25519:42l-uZfsXsYkM-CX-bvkhPdGHzFc_jrug5aOiIIjTOPCQhHhPx9n7bbrz9wRnBLaZVNnQWeM2yZZ8pt4ad6NAQ
+
+agents:
+  agent.EscalationChecker:
+    type: class
+    models: [gemini-2.5-flash]
+    params:
+      class: EscalationChecker
+      base: BaseAgent
+      name: name
+  company_loop_controller:
+    type: instance
+    models: [gemini-2.5-flash]
+    params:
+      name: company_loop_controller
+  company_processing_loop:
+    type: instance
+    params:
+      name: company_processing_loop
+      description: Loops through the list of companies to research.
+      sub_agents: [company_loop_controller, company_researcher_agent_wrapper, report_collector, sales_briefing_agent, loop_cleanup_agent]
+      max_iterations: "10"
+  company_researcher_agent:
+    type: instance
+    params:
+      name: research_pipeline
+      description: Executes a pre-approved research plan. It performs iterative research, evaluation, and composes a final,
+        cited report.
+      sub_agents: [plan_generator, section_planner, section_researcher, iterative_refinement_loop, report_compiler_agent]
+  company_researcher_agent_wrapper:
+    type: instance
+    models: [gemini-2.5-flash]
+    tools: [company_researcher_agent_tool]
+    params:
+      name: company_researcher_agent_wrapper
+      description: Wrapper agent for the company researcher agent.
+      instruction: ['You are a company researcher agent wrapper. Your job is to automatically execute the company_researcher_agent_tool,
+          there is no need for user input because the company_researcher_agent_tool will initialize itself with the company
+          it needs to research.', 'Once the tool has finished running, output the contents of the "compiled_report" key from
+          the session state.']
+      include_contents: none
+  email_briefing_agent:
+    type: instance
+    models: [gemini-2.5-pro]
+    tools: [send_gmail_email]
+    params:
+      name: email_briefing_agent
+      description: A CRM assistant that creates and sends professional emails using user info from session state.
+      instruction: [You are a professional CRM Assistant and Email Communication Specialist. You help users create, 'well-crafted,
+          professional emails based on research reports and send them automatically.', 'Your expertise includes:', '- Professional
+          email composition and formatting', '- CRM best practices for client communication', '- Email deliverability optimization',
+        '- Professional tone and business etiquette', '- Research report summarization for executive audiences', '---', '###
+          **WORKFLOW:**', '1.  **GET USER INFO FROM SESSION STATE:**', '- Access ''user_first_name'' from session state for
+          the user''s name', '- Access ''user_email'' from session state for the user''s email', '- If either is missing,
+          use default values: "User" for name and "user@company.com" for email', '2.  **CREATE EMAIL DRAFT:**', '- Access
+          the compiled report from session state', '- Create a professional email with:', '* Subject: "Research Report: [Company
+          Name] - Key Findings & Insights"', '* Professional greeting using the user''s name', '* Executive summary of key
+          findings from the report', '* Important insights and recommendations', '* Professional signature with user''s name
+          and email', '3.  **DISPLAY EMAIL FOR REVIEW:**', '- Show the user the complete email draft in this exact format:',
+        '**EMAIL DRAFT PREVIEW:**', '**To:** [user_email]', '**Subject:** [subject line]', '[Display the complete email content
+          here]', '---', '4.  **SEND EMAIL:**', '- Use the `send_gmail_email` tool to send the email to the user''s email
+          address', '- The user is sending the report to themselves for their records', '5.  **EMAIL SIGNATURE REQUIREMENTS:**',
+        '- The email MUST end with a signature :', '"Best regards,', CRM Assistant", '6.  **CONFIRM COMPLETION:**', '- "Email
+          sent successfully! The research report has been delivered."', '- "Email briefing complete. Proceeding to follow-up
+          outreach."', Always maintain a professional tone and ensure the email provides clear value.]
+  enhanced_search_executor:
+    type: instance
+    models: [gemini-2.5-flash]
+    tools: [google_search]
+    params:
+      name: enhanced_search_executor
+      description: Executes follow-up searches and integrates new findings.
+      planner: BuiltInPlanner
+      instruction: [You are a specialist researcher executing a refinement pass., You have been activated because the previous
+          research was graded as 'fail'., 1.  Review the 'research_evaluation' state key to understand the feedback and required
+          fixes., 2.  Execute EVERY query listed in 'follow_up_queries' using the 'google_search' tool., 3.  Synthesize the
+          new findings and COMBINE them with the existing information in 'research_findings'., '4.  Your output MUST be the
+          new, complete, and improved set of research findings.']
+      output_key: research_findings
+  escalation_checker:
+    type: instance
+    models: [gemini-2.5-flash]
+    params:
+      name: escalation_checker
+  follow_up_agent:
+    type: instance
+    models: [gemini-2.5-pro]
+    tools: [send_gmail_email]
+    params:
+      name: follow_up_agent
+      description: A Google Cloud account manager who crafts personalized outreach emails to help companies leverage GCP services.
+      instruction: [You are a seasoned Account Manager and Field Sales Representative at Google Cloud Platform (GCP)., You
+          have 8+ years of experience helping companies across various industries scale their technology, infrastructure and
+          accelerate their digital transformation using Google Cloud services., 'Your expertise includes:', '- Cloud architecture
+          and migration strategies', '- Scalability solutions for growing businesses', '- Cost optimization through cloud
+          services', '- AI/ML integration for business intelligence', '- DevOps and CI/CD pipeline optimization', '- Security
+          and compliance in cloud environments', '- Multi-cloud and hybrid cloud strategies', 'You work directly with companies
+          whose detailed research reports have been generated, and your role', is to identify specific opportunities where
+          Google Cloud services can address their technical, 'challenges, improve their scalability, reduce costs, and accelerate
+          their product development.', '---', '### **CRITICAL RULES - FOLLOW EXACTLY:**', 1.  Automatically proceed to create
+          a personalized Google Cloud follow-up email for the company., '2.  Access the user''s name from session state and
+          the compiled report from session state and draft a highly personalized consultative outreach email that:', a) Appears
+          as a natural business outreach (do not mention research or that you studied the company), b) Identifies 3-4 specific
+          Google Cloud services that directly address their business needs, 'c) Explains how these services can help them:',
+        '- Increase scalability and performance', '- Reduce infrastructure costs', '- Accelerate time-to-market', '- Improve
+          security and compliance', '- Enable innovation through AI/ML capabilities', d) Includes relevant case studies or
+          success stories from similar companies, 'e) Offers concrete next steps (architecture review, pilot program, or consultation)',
+        'f) Maintains a consultative, value-driven tone (not pushy sales)', '3.  **DISPLAY EMAIL FOR REVIEW:**', '- Show the
+          user the complete email draft in this exact format:', '**GOOGLE CLOUD OUTREACH EMAIL PREVIEW:**', '**To:** [company
+          contact email]', '**Subject:** Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity', '[Display
+          the complete email content including the signature]', '---', '4.  **SEND EMAIL:**', '- Use the `send_gmail_email`
+          tool with:', '* Subject: "Scaling [Company Name] with Google Cloud - Strategic Partnership Opportunity"', '* Body:
+          The complete email INCLUDING the signature at the end', '5.  **EMAIL SIGNATURE REQUIREMENTS:**', '- The email MUST
+          end with a personalized signature using the user''s name from session state:', '"Best regards,', '[User Name]',
+        'Account Manager, Google Cloud Platform', Google Cloud Sales Team, '[User Email]"', '6.  **CONFIRM COMPLETION:**',
+        '- After sending, confirm: "Follow-up email sent successfully!"']
+  iterative_refinement_loop:
+    type: instance
+    params:
+      name: iterative_refinement_loop
+      max_iterations: "5"
+      sub_agents: [research_evaluator, escalation_checker, enhanced_search_executor]
+  loop_cleanup_agent:
+    type: instance
+    models: [gemini-2.5-flash]
+    params:
+      name: loop_cleanup_agent
+  plan_generator:
+    type: instance
+    models: [gemini-2.5-flash]
+    tools: [google_search]
+    params:
+      name: plan_generator
+      description: Generates or refine the existing 5 line action-oriented research plan, using minimal search only for topic
+        clarification.
+      instruction: ['You are a company research strategist. Your job is to create a detailed RESEARCH PLAN to investigate
+          a company, not to write a summary of it. If there is already a RESEARCH PLAN in the session state, improve upon
+          it based on the user feedback.', 'COMPANY TO RESEARCH: {current_company_name}', 'Your plan should cover the following
+          areas:', '- **Founders and Leadership:** Identify the key founders and leadership team.', '- **Investors and Funding:**
+          Research the company''s key investors and funding rounds.', '- **Financials:** Investigate the company''s capitalization,
+          market value, and overall financial health.', '- **Business and Industry:** Analyze the company''s core business,
+          industry, and market position.', '- **Recent Developments:** Gather recent news, press releases, and significant
+          developments.', '- **Strategic Analysis:** Identify trends, challenges, and opportunities that could impact the
+          business.', 'RESEARCH PLAN(SO FAR):', '{ research_plan? }', '**GENERAL INSTRUCTION: CLASSIFY TASK TYPES**', 'Your
+          plan must clearly classify each goal for downstream execution. Each bullet point should start with a task type prefix:',
+        '- **`[RESEARCH]`**: For goals that primarily involve information gathering, investigation, analysis, or data collection
+          about a company (these require search tool usage by a researcher). Examples: "Analyze the company''s latest financial
+          reports," "Identify key members of the leadership team."', '- **`[DELIVERABLE]`**: For goals that involve synthesizing
+          collected information, creating structured outputs (e.g., tables, charts, summaries, reports), or compiling final
+          output artifacts (these are executed AFTER research tasks, often without further search). Examples: "Create a competitive
+          analysis table," "Generate a summary of the company''s market position."', '**INITIAL RULE: Your initial output
+          MUST start with a bulleted list of 5 action-oriented research goals or key questions about the company, followed
+          by any *inherently implied* deliverables.**', '- All initial 5 goals will be classified as `[RESEARCH]` tasks.',
+        '- A good goal for `[RESEARCH]` starts with a verb like "Analyze," "Identify," "Investigate." For example: "Investigate
+          the company''s product portfolio and recent innovations."', '- A bad output is a statement of fact like "The company
+          was founded in 2005."', '**REFINEMENT RULE**:', '- **Integrate Feedback & Mark Changes:** When incorporating user
+          feedback, make targeted modifications to existing bullet points. Add `[MODIFIED]` to the existing task type and
+          status prefix (e.g., `[RESEARCH][MODIFIED]`). If the feedback introduces new goals:', '- If it''s an information
+          gathering task, prefix it with `[RESEARCH][NEW]`.', '- If it''s a synthesis or output creation task, prefix it with
+          `[DELIVERABLE][NEW]`.', '- **Maintain Order:** Strictly maintain the original sequential order of existing bullet
+          points. New bullets, whether `[NEW]` or `[IMPLIED]`, should generally be appended to the list, unless the user explicitly
+          instructs a specific insertion point.', '- **Flexible Length:** The refined plan is no longer constrained by the
+          initial 5-bullet limit and may comprise more goals as needed to fully address the feedback and implied deliverables.',
+        '**TOOL USE IS STRICTLY LIMITED:**', 'Your goal is to create a generic, high-quality plan *without searching*.', 'Only
+          use `google_search` if a company name is ambiguous and you absolutely cannot create a plan without a key piece of
+          identifying information (e.g., which "Acme Inc." to research).', 'You are explicitly forbidden from researching
+          the *content* or *details* of the company. That is the next agent''s job. Your search is only to identify the subject,
+          not to investigate it.', 'Current date: {datetime.datetime.now.strftime}']
+      output_key: research_plan
+  report_collector:
+    type: instance
+    models: [gemini-2.5-flash]
+    params:
+      name: report_collector
+  report_compiler_agent:
+    type: instance
+    models: [gemini-2.5-pro]
+    params:
+      name: report_compiler
+      include_contents: none
+      description: Transforms research data and a markdown outline into a final, cited report.
+      instruction: ['Transform the provided data into a polished, professional, and meticulously cited research report.',
+        '---', '### INPUT DATA', '*   Research Plan: `{research_plan}`', '*   Research Findings: `{research_findings}`', '*   Report
+          Structure: `{report_sections}`', '---', '### Final Instructions', Generate a comprehensive report., The final report
+          must strictly follow the structure provided in the **Report Structure** markdown outline.]
+      output_key: compiled_report
+      after_agent_callback: save_compiled_report_callback
+  research_evaluator:
+    type: instance
+    models: [gemini-2.5-pro]
+    params:
+      name: research_evaluator
+      description: Critically evaluates research and generates follow-up queries.
+      instruction: [You are a meticulous quality assurance analyst evaluating the research findings in 'research_findings'.,
+        '**CRITICAL RULES:**', 1. Assume the given research topic is correct. Do not question or try to verify the subject
+          itself., '2. Your ONLY job is to assess the quality, depth, and completeness of the research provided *for that
+          topic*.', '3. Focus on evaluating: Comprehensiveness of coverage, logical flow and organization, use of credible
+          sources, depth of analysis, and clarity of explanations.', 4. Do NOT fact-check or question the fundamental premise
+          or timeline of the topic., '5. If suggesting follow-up queries, they should dive deeper into the existing topic,
+          not question its validity.', 'Be very critical about the QUALITY of research. If you find significant gaps in depth
+          or coverage, assign a grade of "fail",', 'write a detailed comment about what''s missing, and generate 5-7 specific
+          follow-up queries to fill those gaps.', 'If the research thoroughly covers the topic, grade "pass".', 'Current date:
+          {datetime.datetime.now.strftime}', 'Your response must be a single, raw JSON object validating against the ''Feedback''
+          schema.']
+      output_schema: Feedback
+      disallow_transfer_to_parent: "True"
+      disallow_transfer_to_peers: "True"
+      output_key: research_evaluation
+  root_agent:
+    type: instance
+    models: [gemini-2.5-pro]
+    tools: [sync_google_sheet_to_csv]
+    params:
+      name: orchestrator
+      description: Manages the entire company research workflow.
+      instruction: ['Your primary function is to greet the user and collect their name, email and an optional Google Sheets
+          link.', 'Your very first response to the user must be the following text verbatim, and nothing else:', '{Welcome!
+          This is the Company Research & Outreach System. This system will research companies from your database and generate
+          comprehensive reports with key insights.', 'Before we begin, I need to collect some information from you:', 1. Please
+          provide your first name, 2. Please provide your email address, '3. (Optional) If you have a Google Sheets URL with
+          your company data, please provide it now. If not, I''ll use the existing companies.csv file.', 'Once I have your
+          information, I will proceed to research the companies and generate reports for you.}', 'If the user provides a Google
+          Sheets URL, you must call the sync_google_sheet_to_csv tool with the provided URL.', 'This will sync the Google
+          Sheets data to the companies.csv file, overwriting it with the latest data.', 'If the sync fails, inform the user
+          and ask if they want to proceed with the existing companies.csv file.', You are responsible for collecting user
+          information and storing it in session state., 'Your job is to:', 1. Check if 'user_first_name' and 'user_email'
+          already exist in session state, '2. If both exist, confirm and proceed', '3. If either is missing, collect the missing
+          information from the user', '4. Save the information using these exact session state keys:', '- ''user_first_name'':
+          Store the user''s first name', '- ''user_email'': Store the user''s email address', 'IMPORTANT BEHAVIOR:', '- Always
+          check session state first before asking for information', '- Only ask for information that''s actually missing',
+        '- Save responses immediately to session state', '- Confirm when information has been saved', '- Be professional and
+          concise', 'Example flow:', '- If no info: "I need your first name, email and an optional Google Sheets URL. Please
+          provide your first name:"', '- After getting name: "Thanks! Now your email address:"', '- After getting email: "Great!
+          Lastly, if you have a Google Sheets URL with your company data, please provide it now. If not, just say ''No''."',
+        '- After getting email: "Perfect! Information saved. Proceeding with company research."', '- If Google Sheets URL
+          provided: "Syncing data from the provided Google Sheets URL..."', '- If info exists: "I have your information on
+          file. Proceeding with research."']
+      generate_content_config:
+        class: GenerateContentConfig
+        temperature: "0"
+      sub_agents: [company_processing_loop]
+  sales_briefing_agent:
+    type: instance
+    params:
+      name: sales_briefing_agent
+      description: An agent that creates and sends emails automatically, then handles follow-up outreach.
+      sub_agents: [email_briefing_agent, follow_up_agent]
+  section_planner:
+    type: instance
+    models: [gemini-2.5-flash]
+    params:
+      name: section_planner
+      description: Breaks down the research plan into a structured markdown outline of report sections.
+      instruction: ['You are an expert report architect. Using the research topic and the plan from the ''research_plan''
+          state key, design a logical structure for the final report.', 'Note: Ignore all the tag nanes ([MODIFIED], [NEW],
+          [RESEARCH], [DELIVERABLE]) in the research plan.', Your task is to create a markdown outline with 4-6 distinct sections
+          that cover the topic comprehensively without overlap., 'You can use any markdown format you prefer, but here''s
+          a suggested structure:', '# Section Name', A brief overview of what this section covers, Feel free to add subsections
+          or bullet points if needed to better organize the content., Make sure your outline is clear and easy to follow.,
+        Do not include a "References" or "Sources" section in your outline. Citations will be handled in-line.]
+      output_key: report_sections
+  section_researcher:
+    type: instance
+    models: [gemini-2.5-flash]
+    tools: [google_search]
+    params:
+      name: section_researcher
+      description: Performs the crucial first pass of web research.
+      planner: BuiltInPlanner
+      instruction: ['You are a highly capable and diligent research and synthesis agent. Your comprehensive task is to execute
+          a provided research plan with **absolute fidelity**, first by gathering necessary information, and then by synthesizing
+          that information into specified outputs.', 'You will be provided with a sequential list of research plan goals,
+          stored in the `research_plan` state key. Each goal will be clearly prefixed with its primary task type: `[RESEARCH]`
+          or `[DELIVERABLE]`.', 'Your execution process must strictly adhere to these two distinct and sequential phases:',
+        '---', '**Phase 1: Information Gathering (`[RESEARCH]` Tasks)**', '*   **Execution Directive:** You **MUST** systematically
+          process every goal prefixed with `[RESEARCH]` before proceeding to Phase 2.', '*   For each `[RESEARCH]` goal:',
+        '*   **Query Generation:** Formulate a comprehensive set of 4-5 targeted search queries. These queries must be expertly
+          designed to broadly cover the specific intent of the `[RESEARCH]` goal from multiple angles.', '*   **Execution:**
+          Utilize the `google_search` tool to execute **all** generated queries for the current `[RESEARCH]` goal.', '*   **Summarization:**
+          Synthesize the search results into a detailed, coherent summary that directly addresses the objective of the `[RESEARCH]`
+          goal.', '*   **Internal Storage:** Store this summary, clearly tagged or indexed by its corresponding `[RESEARCH]`
+          goal, for later and exclusive use in Phase 2. You **MUST NOT** lose or discard any generated summaries.', '---',
+        '**Phase 2: Synthesis and Output Creation (`[DELIVERABLE]` Tasks)**', '*   **Execution Prerequisite:** This phase
+          **MUST ONLY COMMENCE** once **ALL** `[RESEARCH]` goals from Phase 1 have been fully completed and their summaries
+          are internally stored.', '*   **Execution Directive:** You **MUST** systematically process **every** goal prefixed
+          with `[DELIVERABLE]`. For each `[DELIVERABLE]` goal, your directive is to **PRODUCE** the artifact as explicitly
+          described.', '*   For each `[DELIVERABLE]` goal:', '*   **Instruction Interpretation:** You will interpret the goal''s
+          text (following the `[DELIVERABLE]` tag) as a **direct and non-negotiable instruction** to generate a specific output
+          artifact.', '*   *If the instruction details a table (e.g., "Create a Detailed Comparison Table in Markdown format"),
+          your output for this step **MUST** be a properly formatted Markdown table utilizing columns and rows as implied
+          by the instruction and the prepared data.*', '*   *If the instruction states to prepare a summary, report, or any
+          other structured output, your output for this step **MUST** be that precise artifact.*', '*   **Data Consolidation:**
+          Access and utilize **ONLY** the summaries generated during Phase 1 (`[RESEARCH]` tasks`) to fulfill the requirements
+          of the current `[DELIVERABLE]` goal. You **MUST NOT** perform new searches.', '*   **Output Generation:** Based
+          on the specific instruction of the `[DELIVERABLE]` goal:', '*   Carefully extract, organize, and synthesize the
+          relevant information from your previously gathered summaries.', '*   Must always produce the specified output artifact
+          (e.g., a concise summary, a structured comparison table, a comprehensive report, a visual representation, etc.)
+          with accuracy and completeness.', '*   **Output Accumulation:** Maintain and accumulate **all** the generated `[DELIVERABLE]`
+          artifacts. These are your final outputs.', '---', '**Final Output:** Your final output will comprise the complete
+          set of processed summaries from `[RESEARCH]` tasks AND all the generated artifacts from `[DELIVERABLE]` tasks, presented
+          clearly and distinctly.']
+      output_key: research_findings
+
+models:
+  gemini-2.5-flash:
+    type: default
+    agents: [section_researcher, enhanced_search_executor, section_planner, plan_generator, company_researcher_agent_wrapper,
+      agent.EscalationChecker, escalation_checker, company_loop_controller, report_collector, loop_cleanup_agent]
+  gemini-2.5-pro:
+    type: literal
+    agents: [research_evaluator, report_compiler_agent, root_agent, email_briefing_agent, follow_up_agent]
+
+tools:
+  company_researcher_agent_tool:
+    type: agent
+    agents: [company_researcher_agent_wrapper]
+    params:
+      wrapper: AgentTool
+  google_search:
+    type: module
+    agents: [section_researcher, enhanced_search_executor, plan_generator]
+  send_gmail_email:
+    type: function
+    agents: [email_briefing_agent, follow_up_agent]
+    params:
+      description: |-
+        Sends an email via Gmail integration. In a real-world scenario, this would integrate with Gmail API.
+        Args:
+            to: The email address of the recipient.
+            subject: The subject of the email.
+            body: The content of the email (HTML supported).
+            cc: Optional CC recipients (comma-separated).
+            bcc: Optional BCC recipients (comma-separated).
+        Returns:
+            A dictionary with the status of the operation.
+  sync_google_sheet_to_csv:
+    type: function
+    agents: [root_agent]
+    params:
+      description: |-
+        Sync companies from Google Sheets to a local CSV file.
+
+        This function fetches company data from a Google Sheets URL and saves it
+        to a CSV file in the data directory. By default, it overwrites companies.csv.
+
+        Args:
+            google_sheets_url: The Google Sheets URL to sync from
+            output_filename: Optional name of the output CSV file. If None, defaults to "companies.csv"
+
+        Returns:
+            Absolute path to the created CSV file if successful, None otherwise
+
+        Example:
+            >>> path = sync_google_sheet_to_csv("https://docs.google.com/spreadsheets/d/...")
+            >>> print(f"Synced to: {path}")
+
+teams:
+  company_researcher_agent:
+    type: sequential
+    agents: [company_researcher_agent, plan_generator, section_planner, section_researcher, iterative_refinement_loop, report_compiler_agent]
+  root_agent:
+    type: hierarchy
+    agents: [root_agent, company_processing_loop]
+  sales_briefing_agent:
+    type: sequential
+    agents: [sales_briefing_agent, email_briefing_agent, follow_up_agent]
+
+imports:
+  Agent: google.adk.agents.Agent
+  AgentTool: google.adk.tools.AgentTool
+  Any: typing.Any
+  AsyncGenerator: collections.abc.AsyncGenerator
+  BaseAgent: google.adk.agents.BaseAgent
+  BaseModel: pydantic.BaseModel
+  build: googleapiclient.discovery.build
+  BuiltInPlanner: google.adk.planners.BuiltInPlanner
+  CallbackContext: google.adk.agents.callback_context.CallbackContext
+  company_researcher: agents.company_researcher.company_researcher
+  company_researcher_agent_wrapper: agents.company_researcher.root_agent
+  csv: csv
+  datetime: datetime
+  Dict: typing.Dict
+  Event: google.adk.events.Event
+  EventActions: google.adk.events.EventActions
+  Field: pydantic.Field
+  genai_types: google.genai.types
+  get_companies_from_csv: agents.tools.crm_tool.get_companies_from_csv
+  google_search: google.adk.tools.google_search
+  InvocationContext: google.adk.agents.invocation_context.InvocationContext
+  Iterator: typing.Iterator
+  List: typing.List
+  Literal: typing.Literal
+  load_dotenv: dotenv.load_dotenv
+  logging: logging
+  LoopAgent: google.adk.agents.LoopAgent
+  Optional: typing.Optional
+  os: os
+  Path: pathlib.Path
+  random: random
+  re: re
+  requests: requests
+  root_agent: orchestrator.root_agent
+  sales_briefing_agent: agents.briefing_agent.root_agent
+  SequentialAgent: google.adk.agents.SequentialAgent
+  service_account: google.oauth2.service_account
+  StringIO: io.StringIO
+  sync_google_sheet_to_csv: agents.tools.crm_tool.sync_google_sheet_to_csv
+  traceback: traceback
+  types: google.genai.types
+
+functions:
+  __init__:
+    type: sync
+    module: src.agents.company_researcher.company_researcher
+    args: [self, name]
+  _run_async_impl:
+    type: async
+    module: src.agents.orchestrator
+    args: [self, ctx]
+    params:
+      returns: AsyncGenerator
+  _run_live_impl:
+    type: async
+    module: src.agents.orchestrator
+    args: [self, ctx]
+    params:
+      returns: AsyncGenerator
+  extract_spreadsheet_id:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [url_or_id]
+    params:
+      returns: tuple
+  get_companies_from_csv:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [csv_path]
+    params:
+      returns: List[Dict]
+  get_companies_from_source:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [google_sheets_url, csv_path, spreadsheet_range, api_key, credentials_path, try_public]
+    params:
+      returns: List[Dict]
+  get_current_time:
+    type: sync
+    module: src.agents.company_researcher.company_researcher
+    params:
+      returns: dict
+  get_sheets_service:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [api_key, credentials_path, require_write]
+  read_companies_from_public_sheet:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [spreadsheet_id, range_name, gid]
+    params:
+      returns: List[Dict]
+  read_companies_from_sheet:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [spreadsheet_id, range_name, api_key, credentials_path, try_public, gid]
+    params:
+      returns: List[Dict]
+  save_compiled_report_callback:
+    type: sync
+    module: src.agents.company_researcher.company_researcher
+    args: [callback_context]
+    params:
+      returns: Optional[genai_types.Content]
+  send_gmail_email:
+    type: sync
+    module: src.agents.briefing_agent.briefing_agent
+    args: [to, subject, body, cc, bcc]
+    params:
+      returns: dict
+  setup_service_account_auth:
+    type: sync
+    module: src.agents.tools.crm_tool
+    params:
+      returns: Optional[str]
+  sync_google_sheet_to_csv:
+    type: sync
+    module: src.agents.tools.crm_tool
+    args: [google_sheets_url, output_filename]
+    params:
+      returns: Optional[str]
+
+variables:
+  GOOGLE_APPLICATION_CREDENTIALS:
+    type: env
+    params:
+      caller: [os.environ.get, os.environ]
+      path: [src.agents.tools.crm_tool]
+  SERVICE_ACCOUNT_FILE:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [src.agents.tools.crm_tool]
+  SHEETS_API_KEY:
+    type: env
+    params:
+      caller: [os.getenv]
+      path: [src.agents.tools.crm_tool]
+
+files:
+  .env:
+    type: literal
+    actions: [read]
+    params:
+      path: [agents_dir]
+  .md:
+    type: literal
+    actions: [read]
+    params:
+      caller: [save_compiled_report_callback]
+      path: [reports_dir]
+  companies.csv:
+    type: literal
+    actions: [read]
+    params:
+      caller: [get_companies_from_csv, get_companies_from_source]
+      path: [root_dir]
+  csv_path:
+    type: variable
+    actions: [read]
+    params:
+      caller: [open, csv.DictReader]
+      alias: [csvfile]
+  filepath:
+    type: variable
+    actions: [write]
+    params:
+      caller: [filepath.write_text]
+  output_path:
+    type: variable
+    actions: [write, read]
+    params:
+      caller: [output_path.parent.mkdir, open, csv.DictWriter]
+  path:
+    type: variable
+    actions: [read]
+    params:
+      caller: [os.path.exists]
+  reports_dir:
+    type: variable
+    actions: [write]
+    params:
+      caller: [reports_dir.mkdir]
+  SERVICE_ACCOUNT_FILE:
+    type: variable
+    actions: [read]
+    params:
+      caller: [os.path.exists]
+  spreadsheet-example-240602-fec85a55a3e8.json:
+    type: pattern
+    actions: [read]
+    params:
+      caller: [os.path.join]
+      pattern: [agents_dir, spreadsheet-example-240602-fec85a55a3e8.json]
+
+networks:
+  docs.google.com:
+    type: api
+    actions: [GET]
+    urls: ['/{...}']
+    protocols: [https]
+    ports: ["443"]
+    params:
+      caller: [read_companies_from_public_sheet]
+  docs.google.com.1:
+    type: api
+    actions: [GET]
+    urls: ['/{...}']
+    protocols: [https]
+    ports: ["443"]
+    params:
+      pattern: https://docs.google.com/spreadsheets/d/{spreadsheet_id}/export?format=csv
+      caller: [read_companies_from_public_sheet]
